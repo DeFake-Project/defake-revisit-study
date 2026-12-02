@@ -110,6 +110,16 @@ describe('findIndexOfBlock', () => {
     const root = seq(['a', inner, 'b']);
     expect(findIndexOfBlock(root, 'inner')).toBe(1);
   });
+
+  test('counts a dynamic block as one step', () => {
+    const dynamic = {
+      order: 'dynamic' as const, id: 'reasons', skip: [], orderPath: 'r-0', components: ['item11a', 'item11b'],
+    };
+    const later = seq(['listing2-original-first'], { id: 'listing2', orderPath: 'r-2' });
+    const root = seq([dynamic, 'item24', later]);
+    expect(getSequenceFlatMap(root)).toEqual(['reasons', 'item24', 'listing2-original-first']);
+    expect(findIndexOfBlock(root, 'listing2')).toBe(2);
+  });
 });
 
 describe('addPathToComponentBlock', () => {

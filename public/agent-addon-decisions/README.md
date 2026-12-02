@@ -72,7 +72,9 @@ A few later items are split so a single answer can branch:
 - Item 10 asks whether they did any research or checks before deciding. "Yes, I looked into it first" shows the checklist. "No, I did not look into it beforehand" and "I do not remember" are answers on that gate, not boxes in the checklist. An export that looks for those strings inside the item 10 checkbox array will find an empty array. Read `item10gate`.
 - Item 11 is one of two lists. The decline list is shown when item 6 is exactly "used it, and later turned it off or removed it," "turned it off or removed it without really using it," or "decided not to use it." "Set it up and used it," "changed the settings," "Something else," and the Other write-in show the keep list. The match is the whole answer, not a substring. Up to three selections.
 - Item 17 asks whether any current add-on can reach things outside the chat. Yes shows the inventory. "No, none of them" and "I do not know" are gate answers, not boxes in that inventory. Read `item17gate`.
-- Items 12, 18, and 19 ask for a short follow-up only on Yes.
+- Items 12, 18, and 19 ask for a short follow-up only on Yes. No, Not sure, and I do not remember skip that follow-up, because there is no event to describe.
+- Listing 1 asks what affected the answer only when they did not choose No. Listing 2 asks what influenced the choice only when they did not choose Neither of them.
+- Back is on every page except the first one and the pages that end the study.
 - Item 28 skips the contact question on No.
 
 ## Listings

@@ -12,6 +12,7 @@ import { NextButton } from '../NextButton';
 // ── mutable state ─────────────────────────────────────────────────────────────
 
 let mockIsNextDisabled = false;
+let mockIsPreviousDisabled = false;
 let mockIdentifier = 'intro_0';
 const mockGoToNextStep = vi.fn();
 const mockNavigate = vi.fn();
@@ -40,6 +41,13 @@ vi.mock('../../store/hooks/useNextStep', () => ({
   useNextStep: () => ({
     isNextDisabled: mockIsNextDisabled,
     goToNextStep: mockGoToNextStep,
+  }),
+}));
+
+vi.mock('../../store/hooks/usePreviousStep', () => ({
+  usePreviousStep: () => ({
+    isPreviousDisabled: mockIsPreviousDisabled,
+    goToPreviousStep: vi.fn(),
   }),
 }));
 
@@ -90,6 +98,7 @@ vi.mock('@tabler/icons-react', () => ({
 describe('NextButton', () => {
   beforeEach(() => {
     mockIsNextDisabled = false;
+    mockIsPreviousDisabled = false;
     mockIdentifier = 'intro_0';
     mockNavigate.mockReset();
     mockStudyConfig = {
@@ -122,6 +131,14 @@ describe('NextButton', () => {
   test('does not render PreviousButton when config.previousButton is false', () => {
     const html = renderToStaticMarkup(
       <NextButton config={{ type: 'questionnaire', response: [], previousButton: false }} checkAnswer={null} onNext={vi.fn()} />,
+    );
+    expect(html).not.toContain('data-testid="prev-btn"');
+  });
+
+  test('hides Previous when this page has no earlier page', () => {
+    mockIsPreviousDisabled = true;
+    const html = renderToStaticMarkup(
+      <NextButton config={{ type: 'questionnaire', response: [], previousButton: true }} checkAnswer={null} onNext={vi.fn()} />,
     );
     expect(html).not.toContain('data-testid="prev-btn"');
   });

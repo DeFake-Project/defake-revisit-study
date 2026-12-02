@@ -28,7 +28,7 @@ import { StepRenderer } from './StepRenderer';
 import { useStorageEngine } from '../storage/storageEngineHooks';
 import { generateSequenceArray } from '../utils/handleRandomSequences';
 import { getStudyConfig, resolveConfigKey } from '../utils/fetchConfig';
-import { resolveRecruitmentEntry } from '../utils/recruitmentEntry';
+import { resolveRecruitmentEntryForVisit } from '../utils/recruitmentEntry';
 import type { AlertModalState, ParticipantMetadata } from '../store/types';
 import { ErrorLoadingConfig } from './ErrorLoadingConfig';
 import { ResourceNotFound } from '../ResourceNotFound';
@@ -298,7 +298,24 @@ export function Shell({ globalConfig }: { globalConfig: GlobalConfig }) {
       setCompletionCheckError(null);
       setIncompleteEntryMessage(null);
 
-      const recruitmentEntry = resolveRecruitmentEntry(activeConfig.uiConfig.recruitmentEntry, searchParams);
+      const urlParticipantId = activeConfig.uiConfig.urlParticipantIdParam
+        ? searchParams.get(activeConfig.uiConfig.urlParticipantIdParam) ?? undefined
+        : undefined;
+      const reviewParticipantId = participantId || urlParticipantId;
+      let recruitmentEntry = resolveRecruitmentEntryForVisit(
+        activeConfig.uiConfig.recruitmentEntry,
+        searchParams,
+        false,
+      );
+      if (recruitmentEntry.status === 'incomplete' && reviewParticipantId) {
+        await storageEngine.initializeStudyDb(canonicalStudyId);
+        const existingParticipant = await storageEngine.getParticipantData(reviewParticipantId);
+        recruitmentEntry = resolveRecruitmentEntryForVisit(
+          activeConfig.uiConfig.recruitmentEntry,
+          searchParams,
+          Boolean(existingParticipant),
+        );
+      }
       if (recruitmentEntry.status === 'incomplete') {
         if (!isCancelled) {
           setIncompleteEntryMessage(recruitmentEntry.message);
@@ -310,9 +327,6 @@ export function Shell({ globalConfig }: { globalConfig: GlobalConfig }) {
       }
 
       let modes: Record<REVISIT_MODE, boolean> | null = null;
-      const urlParticipantId = activeConfig.uiConfig.urlParticipantIdParam
-        ? searchParams.get(activeConfig.uiConfig.urlParticipantIdParam) ?? undefined
-        : undefined;
       try {
         // Make sure that we have a study database and that the study database has a sequence array
         await storageEngine.initializeStudyDb(canonicalStudyId);

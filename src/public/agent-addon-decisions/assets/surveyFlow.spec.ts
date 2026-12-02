@@ -5,6 +5,7 @@ import { parseStudyConfig } from '../../../parser/parser';
 import { Response, StudyConfig } from '../../../parser/types';
 import { Sequence } from '../../../store/types';
 import { getSequenceFlatMap } from '../../../utils/getSequenceFlatMap';
+import { getConditionTargetIndex } from '../../../utils/skipConditions';
 import { filterSequenceByCondition } from '../../../utils/handleConditionLogic';
 import { generateSequenceArray } from '../../../utils/handleRandomSequences';
 
@@ -87,10 +88,7 @@ describe('agent add-on survey gates', () => {
     expect(optionLabels(response('listing1-bounded', 'item22'))).toContain('Prefer not to say');
     expect(optionLabels(response('listing1-bounded', 'item23'))).toContain('Prefer not to say');
     expect(optionLabels(response('item27', 'item27'))).toContain('Prefer not to say');
-    const optionalComponent: Record<string, string> = {
-      item24: 'listing1-bounded',
-      item26: 'listing2-original-first',
-    };
+    const optionalComponent: Record<string, string> = {};
     ['item10list', 'item11a', 'item11b', 'item12text', 'item17list', 'item18text', 'item19text', 'item24', 'item26', 'item29', 'item30'].forEach((id) => {
       expect(response(optionalComponent[id] ?? id, id).required, id).not.toBe(true);
     });
@@ -166,6 +164,34 @@ describe('agent add-on survey gates', () => {
     expect(counts['listing1-broad']).toBe(10);
     expect(counts['listing2-original-first']).toBe(10);
     expect(counts['listing2-plus-first']).toBe(10);
+  });
+
+  it('skips the reason when the answer is no', async () => {
+    const parsed = await parseStudyConfig(configText);
+    const [sequence] = generateSequenceArray({ ...parsed, uiConfig: { ...parsed.uiConfig, numSequences: 1 } });
+    const filtered = filterSequenceByCondition(sequence, 'UTEP');
+    const flat = getSequenceFlatMap(filtered);
+    const cases = [
+      { blockId: 'gate-item12', followUp: 'item12text', to: 'item13' },
+      { blockId: 'gate-item18', followUp: 'item18text', to: 'item19' },
+      { blockId: 'gate-item19', followUp: 'item19text', to: 'item20' },
+      { blockId: 'listing1', followUp: 'item24', to: 'listing2' },
+      { blockId: 'listing2', followUp: 'item26', to: 'item27' },
+    ];
+    cases.forEach(({ blockId, followUp, to }) => {
+      const [block] = blocksNamed(filtered, blockId);
+      const noSkip = (block.skip ?? []).find((condition) => condition.to === to);
+      expect(noSkip, blockId).toBeDefined();
+      if (!noSkip) {
+        return;
+      }
+      const target = getConditionTargetIndex(noSkip, filtered, flat);
+      const followUpAt = flat.indexOf(followUp);
+      expect(followUpAt, followUp).toBeGreaterThanOrEqual(0);
+      expect(target, `${blockId} -> ${to}`).toBeGreaterThan(followUpAt);
+    });
+    expect(flat.indexOf('item24')).toBeGreaterThan(flat.indexOf('listing1-bounded') === -1 ? flat.indexOf('listing1-broad') : flat.indexOf('listing1-bounded'));
+    expect(flat.indexOf('item26')).toBeGreaterThan(flat.indexOf('listing2-original-first') === -1 ? flat.indexOf('listing2-plus-first') : flat.indexOf('listing2-original-first'));
   });
 
   it('fails the build while Prolific codes are placeholders, and passes once they are gone', () => {

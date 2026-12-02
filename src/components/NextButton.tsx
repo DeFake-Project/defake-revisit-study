@@ -5,6 +5,7 @@ import {
 import { IconInfoCircle, IconAlertTriangle } from '@tabler/icons-react';
 import { useNavigate } from 'react-router';
 import { useNextStep } from '../store/hooks/useNextStep';
+import { usePreviousStep } from '../store/hooks/usePreviousStep';
 import { shouldIgnoreEnter } from './keyboardUtils';
 import type { IndividualComponent, ResponseBlockLocation } from '../parser/types';
 import { useStudyConfig } from '../store/hooks/useStudyConfig';
@@ -42,6 +43,7 @@ export function NextButton({
   onNext,
 }: Props) {
   const { isNextDisabled, goToNextStep } = useNextStep();
+  const { isPreviousDisabled } = usePreviousStep();
   const studyConfig = useStudyConfig();
   const navigate = useNavigate();
   const identifier = useCurrentIdentifier();
@@ -136,7 +138,7 @@ export function NextButton({
   return (
     <>
       <Group justify={nextButtonJustify[nextButtonAlignment]} gap="xs" mt="sm" wrap="wrap">
-        {config?.previousButton && (
+        {config?.previousButton && !isPreviousDisabled && (
           <PreviousButton
             label={previousButtonText}
             px={location === 'sidebar' && checkAnswer ? 8 : undefined}
