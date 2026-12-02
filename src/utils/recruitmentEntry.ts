@@ -40,6 +40,23 @@ export function resolveRecruitmentEntry(
   return { status: 'ok', arm: matchedArm as string };
 }
 
+/**
+ * A saved participant is a review or a resume, not a new entry link.
+ * The analysis viewer opens that person with participantId and condition=,
+ * which is not an arm or a Prolific id.
+ */
+export function resolveRecruitmentEntryForVisit(
+  config: RecruitmentEntryConfig | undefined,
+  params: ParamSource,
+  existingParticipant: boolean,
+): RecruitmentResolution {
+  const resolved = resolveRecruitmentEntry(config, params);
+  if (resolved.status === 'incomplete' && existingParticipant) {
+    return { status: 'inactive' };
+  }
+  return resolved;
+}
+
 type StudyWithEntry = {
   uiConfig?: {
     recruitmentEntry?: RecruitmentEntryConfig;

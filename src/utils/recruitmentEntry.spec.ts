@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { findStudyForRecruitmentArm, recruitmentEntrySearch, resolveRecruitmentEntry } from './recruitmentEntry';
+import {
+  findStudyForRecruitmentArm,
+  recruitmentEntrySearch,
+  resolveRecruitmentEntry,
+  resolveRecruitmentEntryForVisit,
+} from './recruitmentEntry';
 import { RecruitmentEntryConfig } from '../parser/types';
 
 const entry: RecruitmentEntryConfig = {
@@ -37,6 +42,13 @@ describe('resolveRecruitmentEntry', () => {
     expect(resolveRecruitmentEntry(entry, params(''))).toMatchObject({ status: 'incomplete' });
     expect(resolveRecruitmentEntry(entry, params('arm=CMU'))).toMatchObject({ status: 'incomplete' });
     expect(resolveRecruitmentEntry(entry, params('PROLIFIC_PID=abc&arm=RIT'))).toMatchObject({ status: 'incomplete' });
+  });
+
+  it('lets an existing participant open the analysis link that uses condition=', () => {
+    const viewer = params('participantId=9a94135d-5b1a-4cce-8e28-b643ecaaee10&condition=UTEP');
+    expect(resolveRecruitmentEntry(entry, viewer)).toMatchObject({ status: 'incomplete' });
+    expect(resolveRecruitmentEntryForVisit(entry, viewer, true)).toEqual({ status: 'inactive' });
+    expect(resolveRecruitmentEntryForVisit(entry, viewer, false)).toMatchObject({ status: 'incomplete' });
   });
 });
 

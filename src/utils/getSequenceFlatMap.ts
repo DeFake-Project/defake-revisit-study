@@ -84,6 +84,10 @@ function _findIndexOfBlock(sequence: Sequence, to: string, distance: number): { 
   if (sequence.id === to) {
     return { found: true, distance };
   }
+  // A dynamic block is one step in the flat sequence, named by its id.
+  if (isDynamicBlock(sequence)) {
+    return { found: false, distance: 1 };
+  }
   let componentsSeen = 0;
   for (let i = 0; i < sequence.components.length; i += 1) {
     const component = sequence.components[i];

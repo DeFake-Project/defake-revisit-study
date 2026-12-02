@@ -23,6 +23,7 @@
     "helpTextPath": "agent-addon-decisions/assets/help.md",
     "logoPath": "revisitAssets/revisitLogoSquare.svg",
     "withProgressBar": true,
+    "previousButtonText": "Back",
     "withSidebar": false,
     "responseDividers": true,
     "stylesheetPath": "agent-addon-decisions/assets/study.css",
@@ -91,14 +92,6 @@
           ],
           "location": "belowStimulus",
           "required": true
-        },
-        {
-          "id": "item24",
-          "prompt": "What in the listing most affected your answer?",
-          "secondaryText": "A sentence is plenty. For example: the rating, the install count, what it asked to access, who made it, or how recently it was updated.",
-          "type": "longText",
-          "location": "belowStimulus",
-          "required": false
         }
       ]
     },
@@ -117,14 +110,6 @@
           ],
           "location": "belowStimulus",
           "required": true
-        },
-        {
-          "id": "item26",
-          "prompt": "What influenced your decision?",
-          "secondaryText": "A sentence is plenty.",
-          "type": "longText",
-          "location": "belowStimulus",
-          "required": false
         }
       ]
     }
@@ -157,7 +142,8 @@
           "location": "belowStimulus",
           "required": false
         }
-      ]
+      ],
+      "previousButton": true
     },
     "p-main-consent": {
       "type": "markdown",
@@ -186,7 +172,8 @@
           "location": "belowStimulus",
           "required": false
         }
-      ]
+      ],
+      "previousButton": true
     },
     "u-consent": {
       "type": "markdown",
@@ -204,12 +191,14 @@
           "location": "belowStimulus",
           "required": true
         }
-      ]
+      ],
+      "previousButton": true
     },
     "intro": {
       "type": "markdown",
       "path": "agent-addon-decisions/assets/intro.md",
-      "response": []
+      "response": [],
+      "previousButton": true
     },
     "debrief-p": {
       "type": "markdown",
@@ -225,7 +214,8 @@
           "location": "belowStimulus",
           "required": true
         }
-      ]
+      ],
+      "previousButton": true
     },
     "debrief-u": {
       "type": "markdown",
@@ -241,7 +231,8 @@
           "location": "belowStimulus",
           "required": true
         }
-      ]
+      ],
+      "previousButton": true
     },
     "u-ineligible": {
       "type": "markdown",
@@ -313,7 +304,8 @@
           "location": "belowStimulus",
           "required": true
         }
-      ]
+      ],
+      "previousButton": true
     },
     "e3": {
       "type": "questionnaire",
@@ -348,7 +340,8 @@
           "location": "belowStimulus",
           "required": true
         }
-      ]
+      ],
+      "previousButton": true
     },
     "e4": {
       "type": "questionnaire",
@@ -448,7 +441,8 @@
           "location": "belowStimulus",
           "required": true
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item1": {
       "type": "questionnaire",
@@ -491,7 +485,8 @@
           "withOther": true,
           "required": false
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item3": {
       "type": "react-component",
@@ -509,7 +504,8 @@
           "location": "belowStimulus",
           "required": true
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item4": {
       "type": "questionnaire",
@@ -540,7 +536,8 @@
           "location": "belowStimulus",
           "required": false
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item6": {
       "type": "questionnaire",
@@ -600,7 +597,8 @@
           "withOther": true,
           "required": false
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item9": {
       "type": "questionnaire",
@@ -613,7 +611,8 @@
           "location": "belowStimulus",
           "required": false
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item10gate": {
       "type": "questionnaire",
@@ -631,7 +630,8 @@
           "location": "belowStimulus",
           "required": true
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item10list": {
       "type": "questionnaire",
@@ -655,7 +655,8 @@
           "location": "belowStimulus",
           "required": false
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item11a": {
       "type": "questionnaire",
@@ -682,7 +683,8 @@
           "withOther": true,
           "required": false
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item11b": {
       "type": "questionnaire",
@@ -708,7 +710,8 @@
           "withOther": true,
           "required": false
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item12": {
       "type": "questionnaire",
@@ -726,7 +729,8 @@
           "location": "belowStimulus",
           "required": true
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item12text": {
       "type": "questionnaire",
@@ -739,7 +743,8 @@
           "location": "belowStimulus",
           "required": false
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item13": {
       "type": "questionnaire",
@@ -778,7 +783,8 @@
           "location": "belowStimulus",
           "required": false
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item15": {
       "type": "questionnaire",
@@ -799,7 +805,8 @@
           "location": "belowStimulus",
           "required": false
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item17gate": {
       "type": "questionnaire",
@@ -817,7 +824,8 @@
           "location": "belowStimulus",
           "required": true
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item17list": {
       "type": "questionnaire",
@@ -842,7 +850,8 @@
           "withOther": true,
           "required": false
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item18": {
       "type": "questionnaire",
@@ -860,7 +869,8 @@
           "location": "belowStimulus",
           "required": true
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item18text": {
       "type": "questionnaire",
@@ -873,7 +883,8 @@
           "location": "belowStimulus",
           "required": false
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item19": {
       "type": "questionnaire",
@@ -891,7 +902,8 @@
           "location": "belowStimulus",
           "required": true
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item19text": {
       "type": "questionnaire",
@@ -904,7 +916,8 @@
           "location": "belowStimulus",
           "required": false
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item20": {
       "type": "questionnaire",
@@ -925,7 +938,8 @@
           "location": "belowStimulus",
           "required": false
         }
-      ]
+      ],
+      "previousButton": true
     },
     "listing1-bounded": {
       "baseComponent": "listingFollowup",
@@ -933,7 +947,8 @@
       "path": "agent-addon-decisions/assets/ListingCards.tsx",
       "parameters": {
         "listing": "inbox-bounded"
-      }
+      },
+      "previousButton": true
     },
     "listing1-broad": {
       "baseComponent": "listingFollowup",
@@ -941,7 +956,8 @@
       "path": "agent-addon-decisions/assets/ListingCards.tsx",
       "parameters": {
         "listing": "inbox-broad"
-      }
+      },
+      "previousButton": true
     },
     "listing2-original-first": {
       "baseComponent": "docFollowup",
@@ -950,7 +966,8 @@
       "parameters": {
         "listing": "docs",
         "docOrder": "original-first"
-      }
+      },
+      "previousButton": true
     },
     "listing2-plus-first": {
       "baseComponent": "docFollowup",
@@ -959,7 +976,36 @@
       "parameters": {
         "listing": "docs",
         "docOrder": "plus-first"
-      }
+      },
+      "previousButton": true
+    },
+    "item24": {
+      "type": "questionnaire",
+      "previousButton": true,
+      "response": [
+        {
+          "id": "item24",
+          "prompt": "What in the listing most affected your answer?",
+          "secondaryText": "A sentence is plenty. For example: the rating, the install count, what it asked to access, who made it, or how recently it was updated.",
+          "type": "longText",
+          "location": "belowStimulus",
+          "required": false
+        }
+      ]
+    },
+    "item26": {
+      "type": "questionnaire",
+      "previousButton": true,
+      "response": [
+        {
+          "id": "item26",
+          "prompt": "What influenced your decision?",
+          "secondaryText": "A sentence is plenty.",
+          "type": "longText",
+          "location": "belowStimulus",
+          "required": false
+        }
+      ]
     },
     "item27": {
       "type": "questionnaire",
@@ -980,7 +1026,8 @@
           "location": "belowStimulus",
           "required": true
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item28": {
       "type": "questionnaire",
@@ -997,7 +1044,8 @@
           "location": "belowStimulus",
           "required": true
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item29": {
       "type": "questionnaire",
@@ -1010,7 +1058,8 @@
           "location": "belowStimulus",
           "required": false
         }
-      ]
+      ],
+      "previousButton": true
     },
     "item30": {
       "type": "questionnaire",
@@ -1023,7 +1072,8 @@
           "location": "belowStimulus",
           "required": false
         }
-      ]
+      ],
+      "previousButton": true
     },
     "gift": {
       "type": "react-component",
@@ -1038,7 +1088,8 @@
         "allowSkip": true,
         "skipLabel": "Skip — I do not want the gift card"
       },
-      "response": []
+      "response": [],
+      "previousButton": true
     },
     "p-complete": {
       "type": "react-component",
@@ -1624,8 +1675,27 @@
         "components": [
           "listing1-bounded",
           "listing1-broad"
+        ],
+        "skip": [
+          {
+            "name": "listing1-bounded",
+            "check": "response",
+            "responseId": "item22",
+            "value": "No",
+            "comparison": "equal",
+            "to": "listing2"
+          },
+          {
+            "name": "listing1-broad",
+            "check": "response",
+            "responseId": "item22",
+            "value": "No",
+            "comparison": "equal",
+            "to": "listing2"
+          }
         ]
       },
+      "item24",
       {
         "id": "listing2",
         "order": "latinSquare",
@@ -1633,8 +1703,27 @@
         "components": [
           "listing2-original-first",
           "listing2-plus-first"
+        ],
+        "skip": [
+          {
+            "name": "listing2-original-first",
+            "check": "response",
+            "responseId": "item25",
+            "value": "Neither of them",
+            "comparison": "equal",
+            "to": "item27"
+          },
+          {
+            "name": "listing2-plus-first",
+            "check": "response",
+            "responseId": "item25",
+            "value": "Neither of them",
+            "comparison": "equal",
+            "to": "item27"
+          }
         ]
       },
+      "item26",
       "item27",
       {
         "id": "gate-item28",
