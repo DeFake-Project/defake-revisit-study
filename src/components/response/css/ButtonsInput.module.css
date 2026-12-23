@@ -3,8 +3,8 @@
   --response-button-min-height: 40px;
   min-height: var(--response-button-min-height);
   transition: background-color 150ms ease, border-color 150ms ease;
-  background-color: var(--mantine-color-blue-7);
-  border-color: var(--mantine-color-blue-7);
+  background-color: var(--mantine-primary-color-filled);
+  border-color: var(--mantine-primary-color-filled);
   color: var(--mantine-color-white);
 }
 
@@ -15,16 +15,16 @@
 
 .root:hover:not([disabled]),
 .nextButton:hover:not([disabled]):not([data-disabled]) {
-  background-color: var(--mantine-color-blue-9);
+  background-color: var(--mantine-primary-color-filled-hover);
 }
 
 .root[data-checked] {
-  background-color: oklch(from var(--mantine-color-blue-9) calc(l * 0.8) calc(c * 1.2) h);
+  background-color: oklch(from var(--mantine-primary-color-9) calc(l * 0.8) calc(c * 1.2) h);
 }
 
 .root:focus-visible,
 .nextButton:focus-visible {
-  outline: 2px solid var(--mantine-color-blue-6);
+  outline: 2px solid var(--mantine-primary-color-6);
   outline-offset: 2px;
 }
 
@@ -36,7 +36,7 @@
   color: var(--mantine-color-disabled-color);
   cursor: default;
       &[data-checked] {
-      background-color: oklch(from var(--mantine-color-blue-9) calc(l * 0.8) calc(c * 1.2) h);
+      background-color: oklch(from var(--mantine-primary-color-9) calc(l * 0.8) calc(c * 1.2) h);
       color: var(--mantine-color-white);
     }
 }
