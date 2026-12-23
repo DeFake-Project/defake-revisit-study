@@ -5,8 +5,10 @@ import { useIsAnalysis } from './useIsAnalysis';
 import { decryptIndex, encryptIndex } from '../../utils/encryptDecryptIndex';
 import { parseTrialOrder } from '../../utils/parseTrialOrder';
 import { useStudyConfig } from './useStudyConfig';
-import { getSequenceFlatMap, findFuncBlock } from '../../utils/getSequenceFlatMap';
-import { useStoreDispatch, useStoreActions, useStoreSelector } from '../store';
+import { findFuncBlock } from '../../utils/getSequenceFlatMap';
+import {
+  useFlatSequence, useStoreDispatch, useStoreActions, useStoreSelector,
+} from '../store';
 
 export function usePreviousStep() {
   const currentStep = useCurrentStep();
@@ -18,6 +20,8 @@ export function usePreviousStep() {
   const storeDispatch = useStoreDispatch();
   const { deleteDynamicBlockAnswers } = useStoreActions();
   const answers = useStoreSelector((state) => state.answers);
+  // The participant's own order. The config order also holds other conditions and unsampled components.
+  const flatSequence = useFlatSequence();
 
   // Status of the previous button. If true, the previous button should be disabled
   const isPreviousDisabled = typeof currentStep !== 'number' || isAnalysis || (currentStep <= 0 && (!funcIndex || decryptIndex(funcIndex) <= 0));
@@ -30,7 +34,6 @@ export function usePreviousStep() {
     }
 
     const previousStep = currentStep - 1;
-    const flatSequence = getSequenceFlatMap(studyConfig.sequence);
 
     // Dynamic block component
     if (funcIndex) {
@@ -68,7 +71,7 @@ export function usePreviousStep() {
         return;
       }
     }
-  }, [answers, buildSearch, currentStep, deleteDynamicBlockAnswers, funcIndex, isAnalysis, navigate, storeDispatch, studyConfig, studyId]);
+  }, [answers, buildSearch, currentStep, deleteDynamicBlockAnswers, flatSequence, funcIndex, isAnalysis, navigate, storeDispatch, studyConfig, studyId]);
 
   return {
     isPreviousDisabled,
