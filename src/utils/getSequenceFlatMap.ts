@@ -1,37 +1,56 @@
-import { DynamicBlock, StudyConfig } from '../parser/types';
-import { isDynamicBlock } from '../parser/utils';
+import {
+  DynamicBlock, StudyConfig,
+} from '../parser/types';
+import {
+  isDynamicBlock, isFactorBlock, isFactorRuntimePlanBlock,
+} from '../parser/utils';
 import { Sequence } from '../store/types';
 
+function getFactorRuntimePlanComponents(sequence: Sequence | StudyConfig['sequence']): string[] | null {
+  if (!isFactorRuntimePlanBlock(sequence)) {
+    return null;
+  }
+  return [...new Set(Object.values(sequence.conditionComponents).flat())];
+}
+
 export function getSequenceFlatMap<T extends Sequence | StudyConfig['sequence']>(sequence: T): string[] {
-  return isDynamicBlock(sequence) ? [sequence.id] : sequence.components.flatMap((component) => (typeof component === 'string' ? component : getSequenceFlatMap(component)));
+  if (isDynamicBlock(sequence) || isFactorBlock(sequence)) {
+    return [sequence.id];
+  }
+
+  return getFactorRuntimePlanComponents(sequence)
+    ?? sequence.components.flatMap((component) => (
+      typeof component === 'string' ? component : getSequenceFlatMap(component)
+    ));
 }
 
-function findAllFuncBlocks(sequence: StudyConfig['sequence']): DynamicBlock[] {
-  return isDynamicBlock(sequence) ? [sequence] : sequence.components.flatMap((component) => (typeof component === 'string' ? [] : findAllFuncBlocks(component)));
+function findAllFuncBlocks(sequence: StudyConfig['sequence'] | Sequence): (DynamicBlock | Sequence)[] {
+  return isDynamicBlock(sequence) ? [sequence] : isFactorBlock(sequence) ? [] : sequence.components.flatMap((component) => (typeof component === 'string' ? [] : findAllFuncBlocks(component)));
 }
 
-export function findFuncBlock(name: string, sequence: StudyConfig['sequence']): (DynamicBlock | undefined) {
+export function findFuncBlock(name: string, sequence: Sequence): (Sequence | undefined);
+export function findFuncBlock(name: string, sequence: StudyConfig['sequence']): (DynamicBlock | undefined);
+export function findFuncBlock(name: string, sequence: StudyConfig['sequence'] | Sequence): (DynamicBlock | Sequence | undefined) {
   const allFuncBlocks = findAllFuncBlocks(sequence);
   return allFuncBlocks.find((funcBlock) => funcBlock.id === name);
 }
 
-function dynamicBlockComponentNames(block: DynamicBlock): string[] {
-  return block.components ?? [];
-}
-
 export function getSequenceFlatMapWithInterruptions(sequence: StudyConfig['sequence']): string[] {
   if (isDynamicBlock(sequence)) {
-    return dynamicBlockComponentNames(sequence);
+    // The function picks what is shown. The listed components are the ones it may pick.
+    return sequence.components ?? [];
+  }
+  if (isFactorBlock(sequence)) {
+    return [];
   }
 
   return [
-    ...sequence.components.flatMap((component) => (
-      typeof component === 'string'
-        ? component
-        : (isDynamicBlock(component)
-          ? dynamicBlockComponentNames(component)
-          : getSequenceFlatMapWithInterruptions(component))
-    )),
+    ...(getFactorRuntimePlanComponents(sequence)
+      ?? sequence.components.flatMap((component) => (
+        typeof component === 'string'
+          ? component
+          : getSequenceFlatMapWithInterruptions(component)
+      ))),
     ...sequence.interruptions?.flatMap((interruption) => interruption.components) || [],
   ];
 }
@@ -43,11 +62,14 @@ type SkipConditionWithExtents = {
 };
 
 function _findBlockForStep(sequence: Sequence, pathOrStep: string | number, distance: number): (SkipConditionWithExtents[]) | number {
+  if (isDynamicBlock(sequence) || isFactorBlock(sequence)) {
+    return pathOrStep === distance || pathOrStep === sequence.orderPath
+      ? [{ currentBlock: sequence, firstIndex: distance, lastIndex: distance }] : 1;
+  }
   let componentsSeen = 0;
   for (let i = 0; i < sequence.components.length; i += 1) {
     const component = sequence.components[i];
-    // A dynamic block is one step in the flat sequence, so it counts the same as a single component.
-    if (typeof component === 'string' || isDynamicBlock(component)) {
+    if (typeof component === 'string') {
       if (typeof pathOrStep === 'number' && pathOrStep === (distance + componentsSeen)) {
         return [{
           currentBlock: sequence,
@@ -81,21 +103,18 @@ export function findBlockForStep(sequence: Sequence, pathOrStep: string | number
   return typeof toReturn === 'number' ? null : toReturn;
 }
 
-function _findIndexOfBlock(sequence: Sequence, to: string, distance: number): { found: boolean, distance: number } {
-  if (sequence.id === to) {
+function _findIndexOfBlock(sequence: Sequence, to: string, from: number, distance: number): { found: boolean, distance: number } {
+  if (sequence.id === to && distance >= from) {
     return { found: true, distance };
   }
-  // A dynamic block is one step in the flat sequence, named by its id.
-  if (isDynamicBlock(sequence)) {
-    return { found: false, distance: 1 };
-  }
+  if (isDynamicBlock(sequence) || isFactorBlock(sequence)) return { found: false, distance: 1 };
   let componentsSeen = 0;
   for (let i = 0; i < sequence.components.length; i += 1) {
     const component = sequence.components[i];
     if (typeof component === 'string') {
       componentsSeen += 1;
     } else {
-      const result = _findIndexOfBlock(component, to, distance + componentsSeen);
+      const result = _findIndexOfBlock(component, to, from, distance + componentsSeen);
       if (result.found) {
         return result;
       }
@@ -105,8 +124,9 @@ function _findIndexOfBlock(sequence: Sequence, to: string, distance: number): { 
   return { found: false, distance: componentsSeen };
 }
 
-export function findIndexOfBlock(sequence: Sequence, to: string): number {
-  const toReturn = _findIndexOfBlock(sequence, to, 0);
+/** Returns the flat index of the first block with id `to` that starts at or after `from`, or -1. */
+export function findIndexOfBlock(sequence: Sequence, to: string, from = 0): number {
+  const toReturn = _findIndexOfBlock(sequence, to, from, 0);
   return toReturn.found ? toReturn.distance : -1;
 }
 
@@ -119,11 +139,18 @@ export function addPathToComponentBlock(order: StudyConfig['sequence'] | Sequenc
       ...order, orderPath, components: [], skip: [], interruptions: [],
     };
   }
+  if (isFactorBlock(order)) {
+    return {
+      id: order.id, order: order.order ?? 'fixed', orderPath, components: [], skip: [], interruptions: [],
+    };
+  }
   return {
     ...order,
     orderPath,
     order: order.order,
-    components: order.components.map((o, i) => addPathToComponentBlock(o, `${orderPath}-${i}`)),
+    // A sampled block lists every trial it can generate, so unselected trials show as excluded.
+    components: getFactorRuntimePlanComponents(order)
+      ?? order.components.map((o, i) => addPathToComponentBlock(o, `${orderPath}-${i}`)),
     skip: order.skip || [],
     interruptions: order.interruptions || [],
   };

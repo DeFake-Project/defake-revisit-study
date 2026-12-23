@@ -8,26 +8,14 @@ import {
 } from 'vitest';
 import { AppHeader } from '../AppHeader';
 import { getNewParticipant } from '../../../utils/nextParticipant';
+import type * as HandleComponentInheritanceModule from '../../../utils/handleComponentInheritance';
 
 // ── mutable state ─────────────────────────────────────────────────────────────
 
 let mockStorageEngineFailedToConnect = false;
 let mockedCurrentComponent = 'componentA';
 let mockIsAnalysis = false;
-
-let mockedRecordingContext = {
-  isScreenRecording: false,
-  isAudioRecording: false,
-  setIsMuted: vi.fn(),
-  isMuted: false,
-  clickToRecord: false,
-  isSpeakingWhileMuted: false,
-  showMutedWarning: false,
-  screenRecordingError: null as string | null,
-  audioRecordingError: null as string | null,
-  currentComponentHasAudioRecording: false,
-  audioStatus: 'idle' as 'idle' | 'pending' | 'recording' | 'denied',
-};
+let mockComponentHelpTextPath: string | undefined;
 
 // ── mocks ─────────────────────────────────────────────────────────────────────
 
@@ -39,28 +27,31 @@ const mockStudyConfig = {
     withProgressBar: false,
     showTitle: true,
     contactEmail: 'test@test.com',
+    helpTextPath: undefined as string | undefined,
   },
   components: {},
   sequences: {},
 };
 
 vi.mock('@mantine/core', () => ({
-  ActionIcon: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => (
-    <button type="button" onClick={onClick}>{children}</button>
+  useComputedColorScheme: () => 'light',
+  ActionIcon: ({
+    'aria-label': ariaLabel, children, onClick,
+  }: { 'aria-label'?: string; children: ReactNode; onClick?: () => void }) => (
+    <button type="button" aria-label={ariaLabel} onClick={onClick}>{children}</button>
   ),
   AppShell: Object.assign(
     ({ children }: { children: ReactNode }) => <div>{children}</div>,
     { Header: ({ children }: { children: ReactNode }) => <header>{children}</header> },
   ),
-  Badge: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  Box: ({
+    children, role, 'aria-label': ariaLabel, tabIndex,
+  }: { children: ReactNode; role?: string; 'aria-label'?: string; tabIndex?: number }) => <div role={role} aria-label={ariaLabel} tabIndex={tabIndex}>{children}</div>,
+  Badge: ({ children, role }: { children: ReactNode; role?: string }) => <span role={role}>{children}</span>,
   Button: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => (
     <button type="button" onClick={onClick}>{children}</button>
   ),
   Flex: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  Grid: Object.assign(
-    ({ children }: { children: ReactNode }) => <div>{children}</div>,
-    { Col: ({ children }: { children: ReactNode }) => <div>{children}</div> },
-  ),
   Group: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Image: ({ src, alt }: { src?: string; alt?: string }) => <img src={src} alt={alt} />,
   Menu: Object.assign(
@@ -81,16 +72,15 @@ vi.mock('@mantine/core', () => ({
   Title: forwardRef<HTMLHeadingElement, { children: ReactNode }>(function Title({ children }, ref) { // eslint-disable-line prefer-arrow-callback
     return <h1 ref={ref}>{children}</h1>;
   }),
-  Tooltip: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Tooltip: ({ children, label }: { children: ReactNode; label?: ReactNode }) => <div data-tooltip={typeof label === 'string' ? label : undefined}>{children}</div>,
   Text: ({ children }: { children: ReactNode }) => <p>{children}</p>,
 }));
 
 vi.mock('@tabler/icons-react', () => ({
   IconChartHistogram: () => null,
   IconDotsVertical: () => null,
+  IconFileTypePdf: () => null,
   IconMail: () => null,
-  IconMicrophone: () => null,
-  IconMicrophoneOff: () => null,
   IconSchema: () => null,
   IconUserPlus: () => null,
 }));
@@ -135,19 +125,13 @@ vi.mock('../../../storage/engines/utils', () => ({
 vi.mock('../../../utils/Prefix', () => ({ PREFIX: '/' }));
 vi.mock('../../../utils/nextParticipant', () => ({ getNewParticipant: vi.fn() }));
 
-vi.mock('../RecordingAudioWaveform', () => ({
-  RecordingAudioWaveform: () => <div data-testid="waveform" />,
-}));
-
-vi.mock('../../../utils/handleComponentInheritance', () => ({
+vi.mock('../../../utils/handleComponentInheritance', async (importOriginal) => ({
+  ...await importOriginal<typeof HandleComponentInheritanceModule>(),
   studyComponentToIndividualComponent: vi.fn(() => ({
     withProgressBar: false,
     showTitle: true,
+    helpTextPath: mockComponentHelpTextPath,
   })),
-}));
-
-vi.mock('../../../store/hooks/useRecording', () => ({
-  useRecordingContext: () => mockedRecordingContext,
 }));
 
 vi.mock('../../../store/hooks/useIsAnalysis', () => ({
@@ -163,13 +147,10 @@ vi.mock('../../../utils/useDeviceRules', () => ({
   }),
 }));
 
-vi.mock('../../../utils/notifications', () => ({
-  hideNotification: vi.fn(),
-  showNotification: vi.fn(() => 'notification-id'),
-}));
-
-vi.mock('../../../utils/recordingWarnings', () => ({
-  getMutedInstruction: () => 'Muted warning',
+vi.mock('../RecordingStatus', () => ({
+  RecordingStatus: ({ developmentModeEnabled, dataCollectionEnabled }: { developmentModeEnabled: boolean; dataCollectionEnabled: boolean }) => (
+    <div data-testid="recording-status" data-development-mode={developmentModeEnabled} data-data-collection={dataCollectionEnabled} />
+  ),
 }));
 
 // ── tests ─────────────────────────────────────────────────────────────────────
@@ -207,19 +188,18 @@ describe('AppHeader', () => {
     mockStorageEngineFailedToConnect = false;
     mockIsAnalysis = false;
     mockedCurrentComponent = 'componentA';
-    mockedRecordingContext = {
-      isScreenRecording: false,
-      isAudioRecording: false,
-      setIsMuted: vi.fn(),
-      isMuted: false,
-      clickToRecord: false,
-      isSpeakingWhileMuted: false,
-      showMutedWarning: false,
-      screenRecordingError: null,
-      audioRecordingError: null,
-      currentComponentHasAudioRecording: false,
-      audioStatus: 'idle',
-    };
+    mockComponentHelpTextPath = undefined;
+    mockStudyConfig.uiConfig.helpTextPath = undefined;
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  test.each([true, false])('renders recording status in the header with both modes set to %s', (enabled) => {
+    const { getByTestId } = render(<AppHeader developmentModeEnabled={enabled} dataCollectionEnabled={enabled} />);
+    expect(getByTestId('recording-status').getAttribute('data-development-mode')).toBe(String(enabled));
+    expect(getByTestId('recording-status').getAttribute('data-data-collection')).toBe(String(enabled));
   });
 
   test('renders progress bar in normal mode', () => {
@@ -231,6 +211,20 @@ describe('AppHeader', () => {
     expect(html).not.toContain('Demo Mode');
   });
 
+  test.each([
+    ['component only', 'component-help.md', undefined, true],
+    ['global only', undefined, 'global-help.md', true],
+    ['both', 'component-help.md', 'global-help.md', true],
+    ['neither', undefined, undefined, false],
+  ])('shows Help when configured for %s', (_case, componentPath, globalPath, visible) => {
+    mockComponentHelpTextPath = componentPath;
+    mockStudyConfig.uiConfig.helpTextPath = globalPath;
+
+    const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+    expect(html.includes('>Help</button>')).toBe(visible);
+  });
+
   test('shows study browser and analyze links in development mode', () => {
     const html = renderToStaticMarkup(
       <AppHeader developmentModeEnabled dataCollectionEnabled />,
@@ -240,12 +234,51 @@ describe('AppHeader', () => {
     expect(html).toContain('Next Participant');
   });
 
-  test('disables Next Participant in analysis replay mode', () => {
-    mockIsAnalysis = true;
+  test('exports the current page from the study menu', () => {
+    const onExportPdf = vi.fn();
     const { getByRole } = render(
-      <AppHeader developmentModeEnabled dataCollectionEnabled />,
+      <AppHeader
+        developmentModeEnabled={false}
+        dataCollectionEnabled
+        onExportPdf={onExportPdf}
+      />,
     );
 
+    getByRole('button', { name: 'Export page as PDF' }).click();
+
+    expect(onExportPdf).toHaveBeenCalledTimes(1);
+  });
+
+  test('labels the study actions menu for assistive technology', () => {
+    const { getByRole } = render(
+      <AppHeader developmentModeEnabled={false} dataCollectionEnabled />,
+    );
+
+    expect(getByRole('button', { name: 'Study actions' })).toBeDefined();
+  });
+
+  test('disables PDF export while a download is being prepared', () => {
+    const { getByRole } = render(
+      <AppHeader
+        developmentModeEnabled={false}
+        dataCollectionEnabled
+        isExportingPdf
+        onExportPdf={vi.fn()}
+      />,
+    );
+
+    expect((getByRole('button', { name: 'Exporting PDF…' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test('keeps PDF export available and disables Next Participant in analysis replay mode', () => {
+    mockIsAnalysis = true;
+    const onExportPdf = vi.fn();
+    const { getByRole } = render(
+      <AppHeader developmentModeEnabled dataCollectionEnabled onExportPdf={onExportPdf} />,
+    );
+
+    getByRole('button', { name: 'Export page as PDF' }).click();
+    expect(onExportPdf).toHaveBeenCalledTimes(1);
     const nextParticipant = getByRole('button', { name: 'Next Participant' });
     expect((nextParticipant as HTMLButtonElement).disabled).toBe(true);
     nextParticipant.click();
@@ -261,74 +294,6 @@ describe('AppHeader', () => {
     expect(html).not.toContain('Study Browser');
   });
 
-  // --- Audio/recording state tests from original file ---
-
-  test('shows disabled mic state when audio permission is denied before recording starts', () => {
-    mockedRecordingContext = {
-      ...mockedRecordingContext,
-      clickToRecord: true,
-      currentComponentHasAudioRecording: true,
-      audioRecordingError: 'Microphone permission denied',
-      audioStatus: 'denied',
-    };
-
-    const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
-
-    // The error text is rendered directly in a <p> element
-    expect(html).toContain('Microphone permission denied');
-  });
-
-  test('shows pending mic state before audio permission is granted', () => {
-    mockedRecordingContext = {
-      ...mockedRecordingContext,
-      clickToRecord: true,
-      currentComponentHasAudioRecording: true,
-      audioStatus: 'pending',
-    };
-
-    const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
-
-    // Pending state renders an ActionIcon (button) with aria-label; tooltip labels don't render in static markup
-    expect(html).toContain('<button');
-  });
-
-  test('hides stale mic error outside audio and permission pages', () => {
-    mockedRecordingContext = {
-      ...mockedRecordingContext,
-      audioRecordingError: 'Microphone permission denied',
-      audioStatus: 'denied',
-    };
-
-    const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
-
-    expect(html).not.toContain('Microphone error');
-    expect(html).not.toContain('Microphone permission denied');
-  });
-
-  test('shows mic error on the screen recording permission page', () => {
-    mockedCurrentComponent = '$screen-recording.components.screenRecordingPermission';
-    mockedRecordingContext = {
-      ...mockedRecordingContext,
-      audioRecordingError: 'Microphone permission denied',
-      audioStatus: 'denied',
-    };
-
-    const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
-
-    expect(html).toContain('Microphone permission denied');
-  });
-
-  test('shows screen recording error in the header', () => {
-    mockedRecordingContext = {
-      ...mockedRecordingContext,
-      screenRecordingError: 'Recording permission denied',
-    };
-
-    const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
-
-    expect(html).toContain('Recording permission denied');
-  });
-
   test('shows default Firebase warning badge on direct study pages', () => {
     vi.stubEnv('VITE_STORAGE_ENGINE', 'firebase');
     vi.stubEnv('VITE_FIREBASE_CONFIG', JSON.stringify({ projectId: 'revisit-utah' }));
@@ -337,6 +302,22 @@ describe('AppHeader', () => {
     const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
 
     expect(html).toContain('Default Firebase');
+  });
+
+  test('shows a local storage warning badge outside local development', () => {
+    vi.stubGlobal('window', { location: { hostname: 'study.example.com' } });
+
+    const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+    expect(html).toContain('Local Storage');
+  });
+
+  test('does not show the local storage warning badge on localhost', () => {
+    vi.stubGlobal('window', { location: { hostname: 'localhost' } });
+
+    const html = renderToStaticMarkup(<AppHeader developmentModeEnabled={false} dataCollectionEnabled />);
+
+    expect(html).not.toContain('Local Storage');
   });
 
   test('shows default Supabase warning badge on direct study pages', () => {

@@ -1,7 +1,7 @@
 import type { ResponseFlagsConfig, StudyConfig } from '../../../parser/types';
 import type { ParticipantData } from '../../../storage/types';
 import type { StoredAnswer } from '../../../store/types';
-import { componentAnswersAreCorrect } from '../../../utils/correctAnswer';
+import { componentAnswersAreCorrect } from '../../../utils/componentCorrectness';
 import { studyComponentToIndividualComponent } from '../../../utils/handleComponentInheritance';
 
 /*

@@ -4,11 +4,11 @@ import { getSequenceFlatMap } from '../utils/getSequenceFlatMap';
 import { generateSequenceArray } from '../utils/handleRandomSequences';
 import { parseGlobalConfig, parseStudyConfig } from './parser';
 import { ComponentBlock } from './types';
-import { isDynamicBlock } from './utils';
+import { isDynamicBlock, isFactorBlock } from './utils';
 
 function findNamedBlock(sequence: ComponentBlock, id: string): ComponentBlock | undefined {
   return sequence.components.find((component): component is ComponentBlock => (
-    typeof component !== 'string' && !isDynamicBlock(component) && component.id === id
+    typeof component !== 'string' && !isDynamicBlock(component) && !isFactorBlock(component) && component.id === id
   ));
 }
 
@@ -358,7 +358,7 @@ describe('user studies from production fork', () => {
       paramCapture: 'PROLIFIC_PID',
     });
     expect(isDynamicBlock(parsed.sequence)).toBe(false);
-    if (isDynamicBlock(parsed.sequence)) {
+    if (isDynamicBlock(parsed.sequence) || isFactorBlock(parsed.sequence)) {
       return;
     }
 

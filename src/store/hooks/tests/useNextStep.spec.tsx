@@ -1,4 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
+import { useLayoutEffect } from 'react';
+import { act, cleanup, render } from '@testing-library/react';
 import {
   afterEach,
   beforeEach,
@@ -8,6 +10,18 @@ import {
   vi,
 } from 'vitest';
 import { useNextStep } from '../useNextStep';
+import type { WindowEventsRef } from '../useWindowEvents';
+import { useWindowVisibilityTracking } from '../useWindowVisibilityTracking';
+import { getOverviewStats } from '../../../analysis/individualStudy/summary/utils';
+import { getReplayIntervals } from '../../../components/audioAnalysis/replayIntervals';
+import { getTableData } from '../../../components/downloader/DownloadTidy';
+import { StartupPreviewProvider } from '../../../components/StartupContext';
+import type { EventType, StoredAnswer } from '../../types';
+import {
+  makeParticipant, makeStorageEngine, makeStoredAnswer, makeStudyConfig,
+} from '../../../tests/utils';
+import { getBrowsedAwayIntervals } from '../../../utils/browsedAway';
+import { getCleanedDuration } from '../../../utils/getCleanedDuration';
 
 const mockNavigate = vi.fn();
 const mockShowNotification = vi.fn();
@@ -19,27 +33,14 @@ const mockSetMatrixAnswersCheckbox = vi.fn((payload) => ({ type: 'setMatrixAnswe
 const mockSetMatrixAnswersRadio = vi.fn((payload) => ({ type: 'setMatrixAnswersRadio', payload }));
 const mockSetRankingAnswers = vi.fn((payload) => ({ type: 'setRankingAnswers', payload }));
 const mockSetAlertModal = vi.fn((payload) => ({ type: 'setAlertModal', payload }));
+let mockWindowEvents: WindowEventsRef = { current: [] };
+let mockCurrentStep = 0;
+let mockClickedPrevious = false;
 
-let mockStoredAnswer: {
-  answer: Record<string, string>;
-  componentName: string;
-  identifier: string;
-  trialOrder: string;
-  incorrectAnswers: Record<string, string>;
-  startTime: number;
-  endTime: number;
-  windowEvents: never[];
-  timedOut: boolean;
-  helpButtonClickedCount: number;
-  parameters: Record<string, string>;
-  correctAnswer: never[];
-  optionOrders: Record<string, string>;
-  questionOrders: Record<string, string>;
-  responseSubmitAttempted?: boolean;
-};
+let mockStoredAnswer: StoredAnswer;
 
-let mockAnswers: Record<string, unknown>;
-let capturedGoToNextStep: ((collectData?: boolean) => void) | undefined;
+let mockAnswers: Record<string, StoredAnswer>;
+let capturedGoToNextStep: ((collectData?: boolean) => Promise<void>) | undefined;
 let mockSequence: {
   id: string;
   orderPath: string;
@@ -52,9 +53,9 @@ let mockStudyConfig: {
   components: Record<string, unknown>;
   uiConfig?: Record<string, unknown>;
 };
-let mockWindowEvents: { current: unknown[] };
 let mockTrialValidation: Record<string, unknown>;
 let capturedIsNextDisabled: boolean | undefined;
+let capturedVisitStartedAt: number | undefined;
 
 const mockDispatch = vi.fn((action) => {
   if (action.type === 'saveTrialAnswer') {
@@ -71,13 +72,14 @@ vi.mock('react-router', () => ({
   useParams: () => ({ funcIndex: undefined }),
 }));
 
-vi.mock('../../store', () => ({
+vi.mock('../../store', async (importOriginal) => ({
+  ...(await importOriginal() as object),
   useStoreSelector: (selector: (state: Record<string, unknown>) => unknown) => selector({
     trialValidation: mockTrialValidation,
     sequence: mockSequence,
     answers: mockAnswers,
     modes: { dataCollectionEnabled: true },
-    clickedPrevious: false,
+    clickedPrevious: mockClickedPrevious,
     responseSubmitAttempted: { intro_0: true },
     checkAnswer: {},
   }),
@@ -95,8 +97,8 @@ vi.mock('../../store', () => ({
 }));
 
 vi.mock('../../../routes/utils', () => ({
-  useCurrentIdentifier: () => 'intro_0',
-  useCurrentStep: () => 0,
+  useCurrentIdentifier: () => `intro_${mockCurrentStep}`,
+  useCurrentStep: () => mockCurrentStep,
   useStudyId: () => 'study-1',
 }));
 
@@ -117,6 +119,8 @@ vi.mock('../useWindowEvents', () => ({
   useWindowEvents: () => mockWindowEvents,
 }));
 
+vi.mock('../useGlobalStore', () => ({ useGlobalStore: () => ({}) }));
+
 vi.mock('../useStudyConfig', () => ({
   useStudyConfig: () => mockStudyConfig,
 }));
@@ -135,10 +139,17 @@ vi.mock('../../../utils/notifications', () => ({
 }));
 
 function HookHarness() {
-  const { goToNextStep, isNextDisabled } = useNextStep();
+  const { goToNextStep, isNextDisabled, visitStartedAt } = useNextStep();
   capturedGoToNextStep = goToNextStep;
   capturedIsNextDisabled = isNextDisabled;
+  capturedVisitStartedAt = visitStartedAt;
   return null;
+}
+
+function VisibilityHarness({ beforeVisibilitySubscription }: { beforeVisibilitySubscription?: () => void } = {}) {
+  useWindowVisibilityTracking(mockWindowEvents);
+  useLayoutEffect(() => beforeVisibilitySubscription?.(), [beforeVisibilitySubscription]);
+  return <HookHarness />;
 }
 
 describe('useNextStep', () => {
@@ -155,8 +166,10 @@ describe('useNextStep', () => {
     mockSetRankingAnswers.mockClear();
     mockSetAlertModal.mockClear();
     mockDispatch.mockClear();
+    mockWindowEvents.current = [];
+    mockCurrentStep = 0;
+    mockClickedPrevious = false;
     mockAnswers = {};
-    mockWindowEvents = { current: [] };
     mockTrialValidation = {
       intro_0: {
         aboveStimulus: { valid: false, values: {} },
@@ -203,6 +216,7 @@ describe('useNextStep', () => {
     };
     capturedGoToNextStep = undefined;
     capturedIsNextDisabled = undefined;
+    capturedVisitStartedAt = undefined;
 
     vi.stubGlobal('window', {
       location: { search: '' },
@@ -210,7 +224,133 @@ describe('useNextStep', () => {
   });
 
   afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  test.each([
+    { stateAtSubscription: 'visible', hiddenUntil: 1100, cleanedDuration: 9900 },
+    { stateAtSubscription: 'hidden', hiddenUntil: 11000, cleanedDuration: 0 },
+  ])('bounds a hidden mount when the listener starts $stateAtSubscription', async ({ stateAtSubscription, hiddenUntil, cleanedDuration }) => {
+    vi.unstubAllGlobals();
+    vi.useFakeTimers();
+    vi.setSystemTime(1000);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+
+    const updateVisibilityBeforeSubscription = () => {
+      vi.setSystemTime(1100);
+      if (stateAtSubscription === 'visible') {
+        visibility.mockReturnValue('visible');
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+    };
+    render(<VisibilityHarness beforeVisibilitySubscription={updateVisibilityBeforeSubscription} />);
+
+    vi.setSystemTime(11000);
+    await act(async () => capturedGoToNextStep!(false));
+
+    const [[saved]] = mockSaveTrialAnswer.mock.calls;
+    expect(getBrowsedAwayIntervals(saved)).toEqual([{ start: 1000, end: hiddenUntil }]);
+    expect(getCleanedDuration(saved)).toBe(cleanedDuration);
+    expect(saved.windowEvents.filter((event: [number, string]) => event[1] === 'visibility')).toEqual([]);
+  });
+
+  test('saves visibility across consecutive timed-out trials without a transition in the middle trial', async () => {
+    vi.unstubAllGlobals();
+    vi.useFakeTimers();
+    const start = 1000;
+    vi.setSystemTime(start);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    mockSequence.components = ['intro', 'intro', 'intro'];
+    mockFlatSequence = mockSequence.components;
+    const { rerender } = render(<VisibilityHarness />);
+
+    const changeVisibility = (offset: number, state: DocumentVisibilityState) => {
+      vi.setSystemTime(start + offset);
+      visibility.mockReturnValue(state);
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    const timeOutTrial = async (trial: number) => {
+      vi.setSystemTime(start + (trial + 1) * 10000);
+      await act(async () => capturedGoToNextStep!(false));
+      expect(mockNavigate).toHaveBeenLastCalledWith(`/study-1/${trial + 1}`);
+      expect(mockWindowEvents.current).toEqual([]);
+      mockCurrentStep = trial + 1;
+      mockStoredAnswer = {
+        ...mockStoredAnswer, identifier: `intro_${mockCurrentStep}`, trialOrder: String(mockCurrentStep), endTime: -1,
+      };
+      rerender(<VisibilityHarness />);
+    };
+
+    changeVisibility(6000, 'hidden');
+    await timeOutTrial(0);
+    await timeOutTrial(1);
+    changeVisibility(22000, 'visible');
+    await timeOutTrial(2);
+
+    const saved = mockSaveTrialAnswer.mock.calls.map(([answer]) => answer);
+    expect(saved.map(getCleanedDuration)).toEqual([6000, 0, 8000]);
+    expect(saved.map(getBrowsedAwayIntervals)).toEqual([
+      [{ start: start + 6000, end: start + 10000 }],
+      [{ start: start + 10000, end: start + 20000 }],
+      [{ start: start + 20000, end: start + 22000 }],
+    ]);
+  });
+
+  test.each([false, true])('bounds hidden time across a visible Previous revisit (additional tab switches on B: %s)', async (switchesAgainOnB) => {
+    vi.unstubAllGlobals();
+    vi.useFakeTimers();
+    const start = 1000;
+    vi.setSystemTime(start);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    mockSequence.components = ['intro', 'intro'];
+    mockFlatSequence = mockSequence.components;
+    const { rerender } = render(<VisibilityHarness />);
+
+    const changeVisibility = (offset: number, state: DocumentVisibilityState) => {
+      vi.setSystemTime(start + offset);
+      visibility.mockReturnValue(state);
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+
+    changeVisibility(6000, 'hidden');
+    vi.setSystemTime(start + 10000);
+    await act(async () => capturedGoToNextStep!(false));
+    expect(mockNavigate).toHaveBeenLastCalledWith('/study-1/1');
+
+    mockCurrentStep = 1;
+    mockStoredAnswer = makeStoredAnswer({ identifier: 'intro_1', trialOrder: '1', componentName: 'intro' });
+    rerender(<VisibilityHarness />);
+    changeVisibility(15000, 'visible');
+    if (switchesAgainOnB) {
+      changeVisibility(16000, 'hidden');
+      changeVisibility(18000, 'visible');
+    }
+
+    vi.setSystemTime(start + 20000);
+    mockCurrentStep = 0;
+    mockClickedPrevious = true;
+    mockStoredAnswer = mockAnswers.intro_0;
+    rerender(<VisibilityHarness />);
+    vi.setSystemTime(start + 30000);
+    await act(async () => capturedGoToNextStep!());
+
+    const saved = mockAnswers.intro_0;
+    expect(mockSaveAnswers).toHaveBeenCalledTimes(2);
+    expect(mockSaveAnswers).toHaveBeenLastCalledWith({ intro_0: saved });
+    expect(saved).toMatchObject({ startTime: start, endTime: start + 30000, timedOut: false });
+    expect(getBrowsedAwayIntervals(saved)).toEqual([{ start: start + 6000, end: start + 10000 }]);
+    expect(getReplayIntervals(saved)).toEqual([{ kind: 'browsedAway', start: 6000, end: 10000 }]);
+
+    const participant = makeParticipant({ answers: { intro_0: saved } });
+    const studyConfig = makeStudyConfig({ components: { intro: { type: 'questionnaire', response: [] } } });
+    const configs = { [participant.participantConfigHash]: studyConfig };
+    expect(getOverviewStats([participant], 'intro', studyConfig, configs)).toMatchObject({ avgTime: 30, avgCleanTime: 26 });
+    const storageEngine = makeStorageEngine({ getAllConfigsFromHash: async () => configs });
+    const table = await getTableData(['duration', 'cleanedDuration'], [participant], storageEngine, 'study-1');
+    expect(table.rows).toMatchObject([{ duration: 30000, cleanedDuration: 26000 }]);
   });
 
   test('shows the storage modal after a direct answer persistence failure', async () => {
@@ -233,6 +373,69 @@ describe('useNextStep', () => {
     });
     expect(mockShowNotification).not.toHaveBeenCalled();
     expect(mockStoredAnswer.endTime).toBeGreaterThan(-1);
+  });
+
+  test('allows another submission when a legacy save fails before navigation', async () => {
+    const error = new Error('could not start the write');
+    mockSaveAnswers.mockImplementationOnce(() => { throw error; });
+    const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<HookHarness />);
+
+    try {
+      await act(async () => capturedGoToNextStep?.());
+      expect(logError).toHaveBeenCalledWith('Failed to advance to next step', error);
+      expect(mockSaveTrialAnswer).not.toHaveBeenCalled();
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      await act(async () => capturedGoToNextStep?.());
+      expect(mockSaveAnswers).toHaveBeenCalledTimes(2);
+      expect(mockSaveTrialAnswer).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+    } finally {
+      logError.mockRestore();
+    }
+  });
+
+  test('submits a required unanswered response as incorrect when its threshold is zero', async () => {
+    const correctAnswer = [{ id: 'response', answer: 10, correctnessThreshold: 0 }];
+    mockStoredAnswer.correctAnswer = correctAnswer;
+    mockTrialValidation = {
+      intro_0: {
+        aboveStimulus: { valid: true, values: {} },
+        belowStimulus: {
+          valid: true,
+          values: { response: '' },
+        },
+        sidebar: { valid: true, values: {} },
+        stimulus: { valid: true, values: {} },
+        provenanceGraph: {
+          aboveStimulus: undefined,
+          belowStimulus: undefined,
+          stimulus: undefined,
+          sidebar: undefined,
+        },
+      },
+    };
+    mockStudyConfig = {
+      components: {
+        intro: {
+          type: 'questionnaire',
+          response: [{
+            id: 'response', type: 'numerical', prompt: 'Number', required: true,
+          }],
+          correctAnswer,
+        },
+      },
+    };
+
+    renderToStaticMarkup(<HookHarness />);
+    capturedGoToNextStep?.();
+
+    expect(mockSaveTrialAnswer).toHaveBeenCalledWith(expect.objectContaining({
+      checkAnswer: expect.objectContaining({
+        correct: false,
+      }),
+    }));
   });
 
   test('shows the storage modal after a provenance persistence failure', async () => {
@@ -273,21 +476,51 @@ describe('useNextStep', () => {
     expect(mockSaveProvenance).toHaveBeenCalledTimes(1);
   });
 
-  test('saves no events on a page with logging off, and keeps another page\'s events for the next save', () => {
-    const event = [1, 'keydown', 'char'];
+  test('saves no events on a page with logging off, and never carries them to the next save', () => {
+    const event: EventType = [1, 'keydown', 'char'];
     mockWindowEvents = { current: [event] };
     mockStudyConfig.uiConfig = { interactionLogging: { excludeComponents: ['intro'] } };
     renderToStaticMarkup(<HookHarness />);
     capturedGoToNextStep?.();
     expect(mockSaveTrialAnswer).toHaveBeenLastCalledWith(expect.objectContaining({ windowEvents: [] }));
-    expect(mockWindowEvents.current).toEqual([event]);
+    expect(mockWindowEvents.current).toEqual([]);
 
     mockStudyConfig.uiConfig = {};
     mockStoredAnswer.endTime = -1;
     renderToStaticMarkup(<HookHarness />);
     capturedGoToNextStep?.();
-    expect(mockSaveTrialAnswer).toHaveBeenLastCalledWith(expect.objectContaining({ windowEvents: [event] }));
-    expect(mockWindowEvents.current).toEqual([]);
+    expect(mockSaveTrialAnswer).toHaveBeenLastCalledWith(expect.objectContaining({ windowEvents: [] }));
+  });
+
+  test.each([true, false])('stores no visibility or focus markers on a page with logging off (excluded: %s)', async (excluded) => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    mockStudyConfig.uiConfig = { interactionLogging: excluded ? { excludeComponents: ['intro'] } : {} };
+    renderToStaticMarkup(<HookHarness />);
+    capturedGoToNextStep?.();
+    const types = mockSaveTrialAnswer.mock.calls[0][0].windowEvents.map(([, type]: EventType) => type);
+    expect(types).toEqual(excluded ? [] : ['visibilityboundary', 'visibilityboundary']);
+    visibility.mockRestore();
+  });
+
+  test('starts the first visit of a step shown as the startup preview when the preview appeared', async () => {
+    renderToStaticMarkup(
+      <StartupPreviewProvider value={{ allowed: false, shownAt: 1234 }}>
+        <HookHarness />
+      </StartupPreviewProvider>,
+    );
+    expect(capturedVisitStartedAt).toBe(1234);
+    capturedGoToNextStep?.();
+    expect(mockSaveTrialAnswer.mock.calls[0][0].startTime).toBe(1234);
+  });
+
+  test('starts a later visit of that step when it mounts', () => {
+    mockStoredAnswer.endTime = 10;
+    renderToStaticMarkup(
+      <StartupPreviewProvider value={{ allowed: false, shownAt: 1234 }}>
+        <HookHarness />
+      </StartupPreviewProvider>,
+    );
+    expect(capturedVisitStartedAt).toBeUndefined();
   });
 
   test('schedules the queued write and navigates without flushing it', async () => {

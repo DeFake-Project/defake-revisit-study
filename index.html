@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html data-revisit-app-shell lang="en">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/revisitAssets/icon-defake.svg" />
@@ -47,11 +47,17 @@
       .no-last-child-bottom-padding {
         font-weight: 500;
       }
+
+      .required-asterisk {
+        color: var(--mantine-color-red-text);
+        margin-left: 4px;
+      }
     </style>
 
-    <div id="root"></div>
+    <!-- Participants see this page before the app loads, so keep it empty unless JavaScript is off. -->
+    <div id="root">
+      <noscript><p>These studies run in your browser and need JavaScript.</p></noscript>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-
-

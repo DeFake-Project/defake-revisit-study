@@ -1,22 +1,17 @@
 /* eslint-disable no-await-in-loop */
-import { test, expect, Page } from '@playwright/test';
-import { nextClick, openStudyFromLanding, waitForStudyEndMessage } from './utils';
-
-async function expectChartMarks(page: Page, markSelector: string) {
-  const vis = page.getByRole('main').locator('svg').first();
-  await expect(vis).toBeVisible();
-  // Wait for D3/layout to paint marks. A one-shot count() does not retry.
-  await expect(vis.locator(markSelector).first()).toBeVisible();
-}
+import { test, expect } from '@playwright/test';
+import { advanceStudyStep as nextClick, waitForStudyEndMessage } from './utils';
 
 test('Test example cleveland', async ({ page }) => {
-  await openStudyFromLanding(
-    page,
-    'Example Studies',
-    'Dynamic React.js Stimuli: A Graphical Perception Experiment',
-  );
+  await page.goto('/');
 
-  await expect(page.getByRole('heading', { name: 'Introduction' })).toBeVisible({ timeout: 15000 });
+  // Click on cleveland
+  await page.getByLabel('Example Studies').locator('.mantine-Card-root').filter({ hasText: 'Dynamic React.js Stimuli: A Graphical Perception Experiment' })
+    .getByText('Go to Study')
+    .click();
+
+  await expect(page.getByTestId('study-interface')).toHaveAttribute('aria-busy', 'false', { timeout: 30000 });
+  await expect(page.getByRole('heading', { name: 'Introduction' })).toBeVisible();
 
   // Click on the next button
   await nextClick(page);
@@ -48,13 +43,16 @@ test('Test example cleveland', async ({ page }) => {
     const questionText = await page.getByText('Task:Two values are marked with dots. What percentage do you believe the smaller');
     await expect(questionText).toBeVisible();
 
-    await expectChartMarks(page, visSearchArray[idx]);
+    // Check that the visualization is visible
+    const vis = await page.getByRole('main').getByRole('img');
+    await expect(vis).toBeVisible();
+    await expect(vis.locator(visSearchArray[idx]).first()).toBeVisible();
 
     // Fill in answer guess
     await page.getByPlaceholder('0-100').fill('66');
 
-    // Click on the check answer button
-    await page.getByRole('button', { name: 'Check Answer' }).click();
+    // Grade using the Next button
+    await page.getByRole('button', { name: 'Check Answer', exact: true }).click();
 
     // Check that the correct answer is shown
     const correctAnswer = await page.getByText('You have answered the question correctly.');
@@ -64,7 +62,7 @@ test('Test example cleveland', async ({ page }) => {
     await nextClick(page);
   }
 
-  // Check that the next question does not have a check answer button
+  // The separate Check Answer button is absent
   await expect(await page.getByRole('button', { name: 'Check Answer' })).toBeHidden();
 
   // Check for each question
@@ -75,7 +73,10 @@ test('Test example cleveland', async ({ page }) => {
     const questionText = await page.getByText('Task:Two values are marked with dots. What percentage do you believe the smaller');
     await expect(questionText).toBeVisible();
 
-    await expectChartMarks(page, visSearchArray2[idx]);
+    // Check that the visualization is visible
+    const vis = await page.getByRole('main').getByRole('img');
+    await expect(vis).toBeVisible();
+    await expect(vis.locator(visSearchArray2[idx]).first()).toBeVisible();
 
     // Fill in answer
     await page.getByPlaceholder('0-100').fill('66');

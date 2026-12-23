@@ -17,7 +17,7 @@ let mockUser: {
 } = {
   isAdmin: false, determiningStatus: false, adminVerification: false, role: null,
 };
-let mockEngine = 'localStorage';
+let mockEngine: string | undefined = 'localStorage';
 let mockIsCloud = false;
 
 // ── mocks ─────────────────────────────────────────────────────────────────────
@@ -28,7 +28,7 @@ vi.mock('../store/hooks/useAuth', () => ({
 
 vi.mock('../storage/storageEngineHooks', () => ({
   useStorageEngine: () => ({
-    storageEngine: {
+    storageEngine: mockEngine === undefined ? undefined : {
       getEngine: () => mockEngine,
       login: vi.fn().mockResolvedValue({ email: 'test@test.com', uid: '1' }),
     },
@@ -100,6 +100,13 @@ describe('Login', () => {
     expect(html).toContain('supabase-icon');
   });
 
+  test('waits for storage initialization before showing a provider', () => {
+    mockEngine = undefined;
+    const html = renderToStaticMarkup(<Login />);
+    expect(html).toContain('data-testid="loading"');
+    expect(html).not.toContain('Sign In With');
+  });
+
   test('shows Google sign-in button when engine is not supabase', () => {
     mockEngine = 'firebase';
     const html = renderToStaticMarkup(<Login />);
@@ -111,6 +118,18 @@ describe('Login', () => {
   test('does not show loading overlay initially', () => {
     const html = renderToStaticMarkup(<Login />);
     expect(html).not.toContain('data-testid="loading"');
+  });
+
+  test('shows the DeFake logo', () => {
+    const html = renderToStaticMarkup(<Login />);
+    expect(html).toContain('src="/revisitAssets/defake.svg"');
+  });
+
+  test.each(['studyManager', 'analyst'] as const)('redirects a signed-in %s to "/"', (role) => {
+    mockUser = {
+      isAdmin: false, determiningStatus: false, adminVerification: true, role,
+    };
+    expect(renderToStaticMarkup(<Login />)).toContain('data-testid="navigate-"');
   });
 });
 

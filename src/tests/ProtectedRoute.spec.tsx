@@ -1,6 +1,6 @@
 import { ReactNode } from 'react';
 import {
-  render, act, cleanup, screen,
+  render, act, cleanup, screen, fireEvent,
 } from '@testing-library/react';
 import {
   afterEach, beforeEach, describe, expect, test, vi,
@@ -16,18 +16,23 @@ let mockUser: {
 };
 const mockVerifyUserAccess = vi.fn();
 const mockLogout = vi.fn();
+const mockTriggerAuth = vi.fn();
+let mockSupabaseAuthStatus = 'loading';
 let mockStorageEngine: { getEngine: ReturnType<typeof vi.fn> } | undefined;
+let mockConfiguredStorageEngine: { getEngine: ReturnType<typeof vi.fn> } | undefined;
 
 vi.mock('../store/hooks/useAuth', () => ({
   useAuth: () => ({
     user: mockUser,
     verifyUserAccess: mockVerifyUserAccess,
     logout: mockLogout,
+    triggerAuth: mockTriggerAuth,
+    supabaseAuthStatus: mockSupabaseAuthStatus,
   }),
 }));
 
 vi.mock('../storage/storageEngineHooks', () => ({
-  useStorageEngine: () => ({ storageEngine: mockStorageEngine }),
+  useStorageEngine: () => ({ storageEngine: mockStorageEngine, configuredStorageEngine: mockConfiguredStorageEngine }),
 }));
 
 let mockParams: Record<string, string> = {};
@@ -38,6 +43,7 @@ vi.mock('react-router', () => ({
 }));
 
 vi.mock('@mantine/core', () => ({
+  Button: ({ children, onClick }: { children: ReactNode; onClick: () => void }) => <button type="button" onClick={onClick}>{children}</button>,
   LoadingOverlay: ({ visible }: { visible: boolean }) => (
     visible ? <div data-testid="loading-overlay" /> : null
   ),
@@ -66,6 +72,8 @@ describe('ProtectedRoute', () => {
     mockVerifyUserAccess.mockResolvedValue({ role: 'admin', studyIds: [] });
     mockLogout.mockReset();
     mockStorageEngine = { getEngine: vi.fn().mockReturnValue('localStorage') };
+    mockConfiguredStorageEngine = undefined;
+    mockSupabaseAuthStatus = 'loading';
     mockParams = {};
   });
 
@@ -144,5 +152,129 @@ describe('ProtectedRoute', () => {
     });
 
     expect(mockParamCallback).toHaveBeenCalledWith('test-study');
+  });
+
+  test('does not render private analysis before sharing status resolves', async () => {
+    mockStorageEngine = { getEngine: vi.fn().mockReturnValue('supabase') };
+    mockSupabaseAuthStatus = 'disabled';
+    mockParams = { studyId: 'test-study', analysisTab: 'stats' };
+    const callback = vi.fn().mockReturnValue(new Promise(() => {}));
+    render(<ProtectedRoute paramToCheck="studyId" paramCallback={callback}><div>private data</div></ProtectedRoute>);
+    expect(screen.queryByText('private data')).toBeNull();
+    expect(screen.getByTestId('loading-overlay')).toBeDefined();
+  });
+
+  test('renders shared analysis without waiting for authentication', async () => {
+    mockStorageEngine = { getEngine: vi.fn().mockReturnValue('supabase') };
+    mockParams = { studyId: 'test-study', analysisTab: 'stats' };
+    const callback = vi.fn().mockResolvedValue(false);
+    await act(async () => render(<ProtectedRoute paramToCheck="studyId" paramCallback={callback}><div>shared data</div></ProtectedRoute>));
+    expect(screen.getByText('shared data')).toBeDefined();
+  });
+
+  test('missing auth redirects direct Manage access to setup', async () => {
+    mockStorageEngine = { getEngine: vi.fn().mockReturnValue('supabase') };
+    mockSupabaseAuthStatus = 'unconfigured';
+    mockParams = { studyId: 'test-study', analysisTab: 'manage' };
+    await act(async () => render(<ProtectedRoute paramToCheck="studyId" paramCallback={vi.fn()}><div>manage data</div></ProtectedRoute>));
+    expect(screen.queryByText('manage data')).toBeNull();
+    expect(screen.getByTestId('navigate-to-settings')).toBeDefined();
+  });
+
+  test('local-mode Datastore route remains protected by configured Supabase authentication', async () => {
+    mockConfiguredStorageEngine = { getEngine: vi.fn().mockReturnValue('supabase') };
+    mockSupabaseAuthStatus = 'unconfigured';
+    mockParams = { studyId: 'test-study', analysisTab: 'storage' };
+    const callback = vi.fn().mockResolvedValue(false);
+    await act(async () => render(<ProtectedRoute paramToCheck="studyId" paramCallback={callback}><div>datastore</div></ProtectedRoute>));
+    expect(callback).not.toHaveBeenCalled();
+    expect(screen.queryByText('datastore')).toBeNull();
+    expect(screen.getByTestId('navigate-to-settings')).toBeDefined();
+  });
+
+  test('setup remains available when authentication is unconfigured', async () => {
+    mockStorageEngine = { getEngine: vi.fn().mockReturnValue('supabase') };
+    mockSupabaseAuthStatus = 'unconfigured';
+    await act(async () => render(<ProtectedRoute allowSupabaseSetup><div>settings</div></ProtectedRoute>));
+    expect(screen.getByText('settings')).toBeDefined();
+  });
+
+  test('failed auth read blocks settings and offers retry', async () => {
+    mockStorageEngine = { getEngine: vi.fn().mockReturnValue('supabase') };
+    mockSupabaseAuthStatus = 'error';
+    await act(async () => render(<ProtectedRoute allowSupabaseSetup><div>settings</div></ProtectedRoute>));
+    expect(screen.queryByText('settings')).toBeNull();
+    fireEvent.click(screen.getByText('Retry'));
+    expect(mockTriggerAuth).toHaveBeenCalled();
+  });
+
+  test('admin verification failure denies protected content and offers retry', async () => {
+    mockStorageEngine = { getEngine: vi.fn().mockReturnValue('supabase') };
+    mockSupabaseAuthStatus = 'enabled';
+    mockUser = { ...mockUser, isAdmin: true, role: 'admin' };
+    mockVerifyUserAccess.mockRejectedValue(new Error('read failed'));
+    await act(async () => render(<ProtectedRoute><div>settings</div></ProtectedRoute>));
+    expect(screen.queryByText('settings')).toBeNull();
+    fireEvent.click(screen.getByText('Retry'));
+    expect(mockTriggerAuth).toHaveBeenCalled();
+  });
+
+  test('signs out a Supabase admin whose access was revoked before redirecting', async () => {
+    mockStorageEngine = { getEngine: vi.fn().mockReturnValue('supabase') };
+    mockSupabaseAuthStatus = 'enabled';
+    mockUser = { ...mockUser, isAdmin: true, role: 'admin' };
+    mockVerifyUserAccess.mockResolvedValue(null);
+    await act(async () => render(<ProtectedRoute><div>private settings</div></ProtectedRoute>));
+    expect(mockLogout).toHaveBeenCalledOnce();
+    expect(screen.queryByText('private settings')).toBeNull();
+    expect(screen.getByTestId('navigate-to-login')).toBeDefined();
+  });
+
+  test('signs out and redirects when access cannot be verified', async () => {
+    mockUser = { ...mockUser, isAdmin: true, role: 'admin' };
+    mockVerifyUserAccess.mockRejectedValue(new Error('Network error'));
+
+    await act(async () => {
+      render(<ProtectedRoute><div>private data</div></ProtectedRoute>);
+    });
+
+    expect(mockLogout).toHaveBeenCalled();
+    expect(screen.queryByText('private data')).toBeNull();
+    expect(screen.getByTestId('navigate-to-login')).toBeDefined();
+  });
+
+  test('does not render a study when its sharing status cannot be read', async () => {
+    mockParams = { studyId: 'test-study' };
+    const callback = vi.fn().mockRejectedValue(new Error('read failed'));
+    await act(async () => render(
+      <ProtectedRoute requireAccess="viewStudy" paramToCheck="studyId" paramCallback={callback}><div>private data</div></ProtectedRoute>,
+    ));
+    expect(screen.queryByText('private data')).toBeNull();
+    callback.mockResolvedValue(false);
+    await act(async () => fireEvent.click(screen.getByText('Retry')));
+    expect(screen.getByText('private data')).toBeDefined();
+  });
+
+  test.each(['firebase', 'supabase'])('an analyst only opens assigned studies on %s', async (engine) => {
+    mockStorageEngine = { getEngine: vi.fn().mockReturnValue(engine) };
+    mockSupabaseAuthStatus = 'enabled';
+    mockUser = { ...mockUser, role: 'analyst', studyIds: ['assigned'] };
+    mockVerifyUserAccess.mockResolvedValue({ role: 'analyst', studyIds: ['assigned'] });
+    const callback = vi.fn().mockResolvedValue(true);
+    const view = () => (
+      <ProtectedRoute requireAccess="viewStudy" paramToCheck="studyId" paramCallback={callback}><div>study data</div></ProtectedRoute>
+    );
+
+    mockParams = { studyId: 'assigned', analysisTab: 'table' };
+    const { rerender } = render(view());
+    await act(async () => {});
+    expect(screen.getByText('study data')).toBeDefined();
+
+    mockParams = { studyId: 'other', analysisTab: 'table' };
+    rerender(view());
+    expect(screen.queryByText('study data')).toBeNull();
+    await act(async () => {});
+    expect(screen.queryByText('study data')).toBeNull();
+    expect(mockLogout).not.toHaveBeenCalled();
   });
 });
