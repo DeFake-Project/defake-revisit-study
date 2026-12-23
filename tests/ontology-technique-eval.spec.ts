@@ -29,7 +29,7 @@ test('ontology technique evaluation study loads consent, intro, and a Task A tri
   await resetClientStudyState(page);
   await openStudyFromLanding(
     page,
-    'Your Studies',
+    'Studies',
     'Ontology-supported descriptions of digital media forensic techniques',
   );
 
@@ -82,12 +82,12 @@ test('ontology technique evaluation study loads consent, intro, and a Task A tri
   await expect(page.getByRole('heading', { name: 'Task A' })).toBeVisible();
   await nextClick(page);
 
-  await expect(page.getByText('Read the scenario and technique materials on the right first')).toBeVisible();
+  await expect(page.locator('.responseBlock-sidebar').getByText('Read the scenario and technique materials on the right first')).toBeVisible();
   await expect(page.getByText('You do not need to open every section')).toBeVisible();
-  await expect(page.getByText('In one or two sentences, briefly explain the reasoning behind your judgment.')).toBeVisible();
-  await expect(page.getByText('If you selected ‘Not enough information to decide,’ what is the main blocker?')).toBeVisible();
+  await expect(page.locator('.responseBlock-sidebar').getByText('In one or two sentences, briefly explain the reasoning behind your judgment.')).toBeVisible();
+  await expect(page.locator('.responseBlock-sidebar').getByText('If you selected ‘Not enough information to decide,’ what is the main blocker?')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
-  await expect(page.getByText('1 — Not at all confident')).toBeVisible();
+  await expect(page.getByText('1 — Not at all confident', { exact: true })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: 'Scenario description' })).toHaveCount(0);
   const summary = page.getByRole('button', { name: 'AI summary' }).first();
   await summary.click();
@@ -107,7 +107,7 @@ test('ontology technique evaluation inserts a required Task A attention check af
   await resetClientStudyState(page);
   await openStudyFromLanding(
     page,
-    'Your Studies',
+    'Studies',
     'Ontology-supported descriptions of digital media forensic techniques',
   );
 
@@ -129,7 +129,7 @@ test('ontology technique evaluation inserts a required Task A attention check af
   await advanceStudyComponent(page);
 
   await expect(page.locator('#attention-check-a')).toBeVisible({ timeout: 20000 });
-  await expect(page.getByText('[This is an attention check]')).toBeVisible();
+  await expect(page.locator('.responseBlock-sidebar').getByText('[This is an attention check]')).toBeVisible();
   await expect(page.getByText('Public figure clip on a messaging app')).toBeVisible();
   await expect(page.getByText(/set confidence to 1 for this item only/i)).toBeVisible();
   await expect(page.getByRole('radio', { name: 'Yes, it applies' })).toHaveCount(0);
@@ -144,7 +144,7 @@ test('ontology technique evaluation captures and locks a Prolific ID', async ({ 
   await resetClientStudyState(page);
   await openStudyFromLanding(
     page,
-    'Your Studies',
+    'Studies',
     'Ontology-supported descriptions of digital media forensic techniques',
   );
 
@@ -163,7 +163,7 @@ test('declining consent sends participants to the Prolific screen-out URL, not t
   await resetClientStudyState(page);
   await openStudyFromLanding(
     page,
-    'Your Studies',
+    'Studies',
     'Ontology-supported descriptions of digital media forensic techniques',
   );
 
