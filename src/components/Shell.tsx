@@ -823,14 +823,14 @@ function StudyShell({ globalConfig }: { globalConfig: GlobalConfig }) {
           // one metadata write. Each write replaces the whole participant record,
           // which could undo answers saved from another tab meanwhile, so a
           // returning participant's load writes only a changed IP.
-          const { collectIp = true } = activeConfig.uiConfig.interactionLogging ?? {};
+          const { collectIp = true, collectLoadTiming = true } = activeConfig.uiConfig.interactionLogging ?? {};
           const ipRequest = collectIp ? fetchParticipantIp().catch(() => ({ ip: '' })) : Promise.resolve({ ip: '' });
           ipRequest.then(async (ip) => {
             if (!isCurrentStartup() || newStore.store.getState().completed) {
               return;
             }
             const newIp = !!ip.ip && participantSession.metadata.ip !== ip.ip;
-            const firstLoad = newParticipant && participantSession.metadata.loadTiming === undefined;
+            const firstLoad = collectLoadTiming && newParticipant && participantSession.metadata.loadTiming === undefined;
             if (!newIp && !firstLoad) return;
 
             const metadataWithLoad = {

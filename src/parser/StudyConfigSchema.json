@@ -2626,6 +2626,10 @@
           "description": "Look up and store the participant's IP address. Defaults to true.",
           "type": "boolean"
         },
+        "collectLoadTiming": {
+          "description": "Store how long the first load took and the connection type the browser reports. Defaults to true.",
+          "type": "boolean"
+        },
         "excludeComponents": {
           "description": "Components on which no interaction event is recorded.",
           "items": {

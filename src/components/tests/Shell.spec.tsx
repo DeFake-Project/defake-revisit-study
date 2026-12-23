@@ -1076,6 +1076,28 @@ describe('Shell', () => {
     expect(urls.some((url) => url.includes('api.ipify.org'))).toBe(looksUpIp);
   });
 
+  test.each([
+    { collectIp: true, collectLoadTiming: true, stored: { ip: '1.2.3.4', loadTiming: expect.objectContaining({ attempt: 0 }) } },
+    { collectIp: true, collectLoadTiming: false, stored: { ip: '1.2.3.4' } },
+    { collectIp: false, collectLoadTiming: true, stored: { ip: '', loadTiming: expect.objectContaining({ attempt: 0 }) } },
+    { collectIp: false, collectLoadTiming: false, stored: null },
+  ])('stores only the load metadata the study allows (IP: $collectIp, timing: $collectLoadTiming)', async ({ collectIp, collectLoadTiming, stored }) => {
+    vi.mocked(getStudyConfig).mockResolvedValue({
+      ...mockActiveConfig,
+      uiConfig: { ...mockActiveConfig.uiConfig, interactionLogging: { collectIp, collectLoadTiming } },
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ ip: '1.2.3.4' }))));
+    const engine = makeStartupEngine();
+    engine.isNewlyCreatedParticipant.mockReturnValue(true);
+    engine.initializeParticipantSession.mockResolvedValue({ ...baseSession, metadata: { ip: '' } } as never);
+    mockStorageEngine = engine;
+    const view = render(<Shell globalConfig={globalConfig} />);
+    await waitFor(() => expect(engine.getParticipantCompletionStatus).toHaveBeenCalled());
+    await waitFor(() => expect(view.queryByTestId('study-loading-barrier')).toBeNull());
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
+    expect(engine.updateParticipantMetadata.mock.calls).toEqual(stored ? [[stored]] : []);
+  });
+
   describe('recruitment entry', () => {
     const recruitmentEntry = {
       prolificParam: 'PROLIFIC_PID', armParam: 'arm', arms: ['RIT', 'UTEP'], prolificArm: 'PROLIFIC', incompleteLinkMessage: 'Ask the team for your link.',

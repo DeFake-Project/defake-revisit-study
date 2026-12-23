@@ -422,6 +422,8 @@ export interface InteractionLoggingConfig {
   logPaste?: boolean;
   /** Look up and store the participant's IP address. Defaults to true. */
   collectIp?: boolean;
+  /** Store how long the first load took and the connection type the browser reports. Defaults to true. */
+  collectLoadTiming?: boolean;
   /** Save the per-change history of form answers. Defaults to true. */
   saveEditHistory?: boolean;
   /** Components on which no interaction event is recorded. */
