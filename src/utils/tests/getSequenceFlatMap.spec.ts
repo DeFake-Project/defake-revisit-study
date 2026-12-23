@@ -93,6 +93,20 @@ describe('findBlockForStep', () => {
     const result = findBlockForStep(seq(['a', inner, 'b']), 'inner-path');
     expect(result).not.toBeNull();
   });
+
+  test('finds the right block after a dynamic block, which is one step', () => {
+    const dynamic = seq([], { id: 'dynamic', order: 'dynamic', orderPath: 'root-1' });
+    const gate = seq(['gate'], { id: 'gate-block', orderPath: 'root-2' });
+    const root = seq(['a', dynamic, gate, 'followUp'], { id: 'root' });
+    const idsAt = (step: number) => findBlockForStep(root, step)?.map((block) => block.currentBlock.id);
+
+    expect(getSequenceFlatMap(root)).toEqual(['a', 'dynamic', 'gate', 'followUp']);
+    expect(idsAt(1)).toEqual(['root']);
+    expect(idsAt(2)).toEqual(['gate-block', 'root']);
+    expect(findBlockForStep(root, 2)?.[0].firstIndex).toBe(2);
+    expect(idsAt(3)).toEqual(['root']);
+    expect(findBlockForStep(root, 4)).toBeNull();
+  });
 });
 
 describe('findIndexOfBlock', () => {
