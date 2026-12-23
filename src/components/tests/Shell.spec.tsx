@@ -312,6 +312,36 @@ describe('Shell', () => {
     await waitFor(() => expect(vi.mocked(studyStoreCreator)).toHaveBeenCalled(), { timeout: 3000 });
   });
 
+  test.each([
+    { interactionLogging: undefined, looksUpIp: true },
+    { interactionLogging: {}, looksUpIp: true },
+    { interactionLogging: { collectIp: false }, looksUpIp: false },
+  ])('looks up the IP address unless the study turns it off: $interactionLogging', async ({ interactionLogging, looksUpIp }) => {
+    vi.mocked(getStudyConfig).mockResolvedValue({
+      ...mockActiveConfig,
+      uiConfig: { ...mockActiveConfig.uiConfig, interactionLogging },
+    });
+    const getParticipantCompletionStatus = vi.fn().mockResolvedValue(false);
+    mockStorageEngine = {
+      initializeStudyDb: vi.fn().mockResolvedValue(undefined),
+      saveConfig: vi.fn().mockResolvedValue(undefined),
+      getSequenceArray: vi.fn().mockResolvedValue(['seq1']),
+      getModes: vi.fn().mockResolvedValue({ developmentModeEnabled: false, dataSharingEnabled: false, dataCollectionEnabled: true }),
+      initializeParticipantSession: vi.fn().mockResolvedValue(baseSession),
+      getParticipantCompletionStatus,
+      peekCurrentParticipantId: vi.fn().mockResolvedValue(undefined),
+      getAllConfigsFromHash: vi.fn().mockResolvedValue({}),
+      isConnected: vi.fn().mockReturnValue(true),
+      getEngine: vi.fn().mockReturnValue('firebase'),
+    };
+
+    render(<Shell globalConfig={globalConfig} />);
+    // The completion check starts right after the IP lookup would.
+    await waitFor(() => expect(getParticipantCompletionStatus).toHaveBeenCalled(), { timeout: 3000 });
+    const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+    expect(urls.some((url) => url.includes('api.ipify.org'))).toBe(looksUpIp);
+  });
+
   test('calls setSequenceArray when getSequenceArray returns null', async () => {
     vi.mocked(getStudyConfig).mockResolvedValue(mockActiveConfig);
 

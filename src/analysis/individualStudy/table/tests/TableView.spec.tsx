@@ -7,7 +7,7 @@ import { useParams } from 'react-router';
 import { StudyConfig } from '../../../../parser/types';
 import { ParticipantDataWithStatus } from '../../../../storage/types';
 import { createMockStudyConfig } from '../../../tests/testUtils';
-import { makeParticipant as _makeParticipant } from '../../../../tests/utils';
+import { makeParticipant as _makeParticipant, makeStoredAnswer } from '../../../../tests/utils';
 import { TableView } from '../TableView';
 import { MetaCell } from '../MetaCell';
 
@@ -55,6 +55,9 @@ vi.mock('@tabler/icons-react', () => ({
   IconHourglassEmpty: () => <span>hourglass</span>,
   IconX: () => <span>x-icon</span>,
   IconCopy: () => <span>copy</span>,
+  IconFlag: () => <span>flag</span>,
+  IconFlagFilled: () => <span>flag-filled</span>,
+  IconMinus: () => <span>dash</span>,
 }));
 
 vi.mock('../../replay/AllTasksTimeline', () => ({
@@ -194,6 +197,35 @@ describe('TableView', () => {
       cell: { getValue: () => ({ rejected: false, completed: false, percent: 0.5 }) },
     }));
     expect(html).toContain('50'); // 0.5 * 100
+  });
+
+  // ── Review flag column ─────────────────────────────────────────────────────
+
+  test('has no review flag column unless the study sets responseFlags', () => {
+    renderToStaticMarkup(<TableView {...defaultProps} visibleParticipants={[makeParticipant()]} />);
+    expect(capturedTableOptions!.columns.map((c) => c.header)).not.toContain('Review flag');
+  });
+
+  test('puts a sortable review flag column after Status that cannot filter participants', () => {
+    const studyConfig = { ...emptyConfig, uiConfig: { ...emptyConfig.uiConfig, responseFlags: { honeypot: true } } };
+    const flagged = makeParticipant({
+      answers: {
+        intro_0: makeStoredAnswer({ componentName: 'intro', endTime: 2, windowEvents: [[1, 'honeypot', 'confirm_reviewed']] }),
+      },
+    });
+    renderToStaticMarkup(<TableView {...defaultProps} studyConfig={studyConfig} visibleParticipants={[flagged]} />);
+
+    expect(capturedTableOptions!.columns.slice(0, 2).map((c) => c.header)).toEqual(['Status', 'Review flag']);
+    const column = capturedTableOptions!.columns[1] as unknown as {
+      size: number; enableColumnFilter: boolean; accessorFn: (row: ParticipantDataWithStatus) => number;
+      Cell: (props: { row: { original: ParticipantDataWithStatus } }) => ReactNode;
+    };
+    expect(column.size).toBe(72);
+    expect(column.enableColumnFilter).toBe(false);
+    expect(column.accessorFn(flagged)).toBeGreaterThan(column.accessorFn(makeParticipant()));
+    const html = renderToStaticMarkup(column.Cell({ row: { original: flagged } }));
+    expect(html).toContain('flag-filled');
+    expect(html).toContain('High. Ticked the hidden checkbox.');
   });
 
   // ── Stage column ───────────────────────────────────────────────────────────

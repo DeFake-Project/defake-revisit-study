@@ -1007,6 +1007,10 @@
           },
           "type": "array"
         },
+        "interviewRetentionDays": {
+          "description": "Days an interview contact record is kept, when that differs from retentionDays. Defaults to retentionDays.",
+          "type": "number"
+        },
         "retentionDays": {
           "description": "Days after a record is saved before it becomes eligible for deletion.",
           "type": "number"
@@ -1027,12 +1031,13 @@
       "description": "One optional identifier field. A study lists only the fields it actually collects.",
       "properties": {
         "key": {
-          "description": "name, email, id, or choice.",
+          "description": "name, email, id, choice, or contact. Contact is free text, such as an email address or phone number.",
           "enum": [
             "name",
             "email",
             "id",
-            "choice"
+            "choice",
+            "contact"
           ],
           "type": "string"
         },
@@ -1581,6 +1586,36 @@
       "required": [
         "allowed"
       ],
+      "type": "object"
+    },
+    "InteractionLoggingConfig": {
+      "additionalProperties": false,
+      "description": "Limits on what is recorded while a participant uses the study pages.",
+      "properties": {
+        "collectIp": {
+          "description": "Look up and store the participant's IP address. Defaults to true.",
+          "type": "boolean"
+        },
+        "excludeComponents": {
+          "description": "Components on which no interaction event is recorded.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "logPaste": {
+          "description": "Log paste events as a field id and character count. Never the text.",
+          "type": "boolean"
+        },
+        "maskKeys": {
+          "description": "Store a key category instead of the key, and no typed characters.",
+          "type": "boolean"
+        },
+        "saveEditHistory": {
+          "description": "Save the per-change history of form answers. Defaults to true.",
+          "type": "boolean"
+        }
+      },
       "type": "object"
     },
     "InterruptionBlock": {
@@ -3236,6 +3271,97 @@
         }
       ]
     },
+    "ResponseFlagsConfig": {
+      "additionalProperties": false,
+      "description": "Which signals count toward a participant's review flag. An omitted signal is not checked.",
+      "properties": {
+        "aiUse": {
+          "additionalProperties": false,
+          "description": "Self-reported AI use. Answers in neither list are not signals.",
+          "properties": {
+            "moderate": {
+              "description": "Answers that count as a moderate signal.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "responseId": {
+              "description": "Response that asks about AI use.",
+              "type": "string"
+            },
+            "strong": {
+              "description": "Answers that count as a strong signal.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "responseId",
+            "strong",
+            "moderate"
+          ],
+          "type": "object"
+        },
+        "contradictions": {
+          "description": "Sets of answers that do not fit together.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "all": {
+                "description": "The contradiction applies when every one of these answers was given.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "responseId": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "responseId",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "label": {
+                "description": "Reason shown to the analyst.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "label",
+              "all"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "honeypot": {
+          "description": "Count a ticked hidden checkbox.",
+          "type": "boolean"
+        },
+        "pasteMinChars": {
+          "description": "Smallest paste into an open-text question that counts, in characters.",
+          "type": "number"
+        },
+        "recallComponent": {
+          "description": "Component whose `correctAnswer` shows whether earlier material was read.",
+          "type": "string"
+        },
+        "tabAway": {
+          "description": "Count leaving the tab at least once per open-text question shown.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "ShortTextResponse": {
       "additionalProperties": false,
       "description": "The ShortTextResponse interface is used to define the properties of a short text response. ShortTextResponses render as a text input that accepts any text and can optionally have a placeholder. ```json {   \"id\": \"q-short-text\",   \"prompt\": \"Short text example\",   \"location\": \"aboveStimulus\",   \"type\": \"shortText\",   \"default\": \"Jane Doe\",   \"placeholder\": \"Enter your answer here\" } ```",
@@ -3873,11 +3999,15 @@
         },
         "identifierCollection": {
           "$ref": "#/definitions/IdentifierCollectionConfig",
-          "description": "Opt-in store for direct identifiers (name, email, id, choice). When omitted, no identifier records are written and the analysis tab is hidden. Values are stored apart from survey answers."
+          "description": "Opt-in store for direct identifiers (name, email, id, choice, contact). When omitted, no identifier records are written and the analysis tab is hidden. Values are stored apart from survey answers."
         },
         "instructionLocation": {
           "$ref": "#/definitions/ConfigResponseBlockLocation",
           "description": "The location of the instructions."
+        },
+        "interactionLogging": {
+          "$ref": "#/definitions/InteractionLoggingConfig",
+          "description": "Opt-in limits on interaction logging. When omitted, logging is unchanged."
         },
         "logoPath": {
           "description": "The path to the logo image. This is displayed on the landing page and the header.",
@@ -3942,6 +4072,10 @@
         "responseDividers": {
           "description": "Whether to show the response dividers. Defaults to false.",
           "type": "boolean"
+        },
+        "responseFlags": {
+          "$ref": "#/definitions/ResponseFlagsConfig",
+          "description": "Opt-in review flags in the participant table and tidy export. When omitted, neither changes. Flags are for a researcher to review. They never reject, hide, or filter a participant."
         },
         "showTitle": {
           "description": "Controls whether the title should be hidden in the study.",

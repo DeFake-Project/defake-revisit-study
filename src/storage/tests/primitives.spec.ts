@@ -121,6 +121,34 @@ describe.each([
     expect(await storageEngine.getIdentifierRecord(participantSession.participantId)).toBeNull();
   });
 
+  test('gift-card and interview records are separate and each keeps its own deletion date', async () => {
+    const { participantId } = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    const gift = await storageEngine.saveIdentifierFields(participantId, { name: 'Ada Lovelace', email: 'ada@rit.edu' }, 30);
+    const interview = await storageEngine.saveIdentifierFields(participantId, { contact: 'signal: ada.42' }, 90, 'interview');
+
+    expect(gift.fields).toEqual({ name: 'Ada Lovelace', email: 'ada@rit.edu' });
+    expect(interview.fields).toEqual({ contact: 'signal: ada.42' });
+    expect((await storageEngine.getAllIdentifierRecords(studyId)).map((record) => record.kind).sort()).toEqual(['gift', 'interview']);
+    expect(JSON.stringify(await storageEngine.getAllParticipantsData(studyId))).not.toContain('ada.42');
+
+    expect(await storageEngine.deleteDueIdentifierRecords(studyId, gift.deleteAfter)).toBe(1);
+    expect(await storageEngine.getIdentifierRecord(participantId)).toBeNull();
+    expect((await storageEngine.getIdentifierRecord(participantId, studyId, 'interview'))?.fields.contact).toBe('signal: ada.42');
+    expect(await storageEngine.deleteDueIdentifierRecords(studyId, interview.deleteAfter)).toBe(1);
+    expect(await storageEngine.getAllIdentifierRecords(studyId)).toEqual([]);
+  });
+
+  test('gift-card records saved before kinds existed still load', async () => {
+    const { participantId } = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);
+    // @ts-expect-error using protected method for testing
+    await storageEngine._pushToStorage(`identifiers/${participantId}`, 'identifierRecord', {
+      participantId, savedAt: 1, deleteAfter: 2, fields: { name: 'Ada' },
+    });
+    expect(await storageEngine.getAllIdentifierRecords(studyId)).toEqual([
+      expect.objectContaining({ participantId, kind: 'gift', fields: { name: 'Ada' } }),
+    ]);
+  });
+
   // getAllSequenceAssignments test
   test('getAllSequenceAssignments returns sequence assignment for participant', async () => {
     const participantSession = await storageEngine.initializeParticipantSession({}, configSimple, participantMetadata);

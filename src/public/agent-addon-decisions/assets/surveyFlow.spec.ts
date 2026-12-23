@@ -67,9 +67,12 @@ describe('agent add-on survey gates', () => {
     expectBefore(ids, 'item10gate', 'reasons');
     expectBefore(ids, 'item15', 'gate-item17');
     expectBefore(ids, 'gate-item17', 'listing1');
-    expectBefore(ids, 'listing1', 'listing2');
+    expectBefore(ids, 'listing1', 'item24');
+    expectBefore(ids, 'item24', 'check-listing');
+    expectBefore(ids, 'check-listing', 'listing2');
     expectBefore(ids, 'listing2', 'item27');
     expectBefore(ids, 'item27', 'gate-item28');
+    expectBefore(ids, 'item30', 'check-ai');
     const top = configJson.sequence.components ?? [];
     expect(top.filter((component) => typeof component !== 'string' && component.id === 'PROLIFIC')).toHaveLength(2);
     expect(top.filter((component) => typeof component !== 'string' && component.id === 'RIT')).toHaveLength(2);
@@ -89,8 +92,86 @@ describe('agent add-on survey gates', () => {
     expect(optionLabels(response('listing1-bounded', 'item23'))).toContain('Prefer not to say');
     expect(optionLabels(response('item27', 'item27'))).toContain('Prefer not to say');
     const optionalComponent: Record<string, string> = {};
-    ['item10list', 'item11a', 'item11b', 'item12text', 'item17list', 'item18text', 'item19text', 'item24', 'item26', 'item29', 'item30'].forEach((id) => {
+    ['item10list', 'item11a', 'item11b', 'item12text', 'item17list', 'item18text', 'item19text', 'item24', 'item26', 'item30'].forEach((id) => {
       expect(response(optionalComponent[id] ?? id, id).required, id).not.toBe(true);
+    });
+  });
+
+  it('keeps the interview contact out of the survey answers', () => {
+    const { item29 } = configJson.components;
+    expect(item29.response).toEqual([]);
+    expect(item29).toMatchObject({
+      path: 'agent-addon-decisions/assets/IdentifierFields.tsx',
+      parameters: {
+        title: 'What is the best email address or other way to reach you for scheduling?',
+        body: 'Used only to arrange the interview, then deleted.',
+        fieldKeys: ['contact'],
+        kind: 'interview',
+        allowSkip: true,
+      },
+    });
+  });
+
+  it('turns logging off on every consent and contact page', () => {
+    const contactOrConsent = Object.entries(configJson.components)
+      .filter(([id, component]) => id.endsWith('consent') || ('path' in component && component.path?.endsWith('IdentifierFields.tsx')))
+      .map(([id]) => id);
+    expect([...configJson.uiConfig.interactionLogging?.excludeComponents ?? []].sort()).toEqual(contactOrConsent.sort());
+  });
+
+  it('asks both check questions without showing a right or wrong result', () => {
+    ['check-listing', 'check-ai'].forEach((id) => {
+      expect(response(id, id).required, id).toBe(true);
+      expect(configJson.components[id].previousButton, id).toBe(true);
+      expect(configJson.components[id].provideFeedback, id).toBeUndefined();
+    });
+    expect(configJson.uiConfig.provideFeedback).toBeUndefined();
+    expect(optionLabels(response('check-listing', 'check-listing'))).toContain(configJson.components['check-listing'].correctAnswer?.[0].answer);
+  });
+
+  it('names real responses and options in the review flag rules', () => {
+    const flags = configJson.uiConfig.responseFlags!;
+    [...flags.aiUse!.strong, ...flags.aiUse!.moderate].forEach((option) => {
+      expect(optionLabels(response('check-ai', flags.aiUse!.responseId))).toContain(option);
+    });
+    flags.contradictions!.flatMap(({ all }) => all).forEach(({ responseId, value }) => {
+      expect(optionLabels(response(responseId, responseId))).toContain(value);
+    });
+  });
+
+  it.each(['PROLIFIC', 'RIT', 'NORTHEASTERN', 'UTEP'])('routes every new skip and exit for %s', async (arm) => {
+    const parsed = await parseStudyConfig(configText);
+    generateSequenceArray({ ...parsed, uiConfig: { ...parsed.uiConfig, numSequences: 4 } }).forEach((sequence) => {
+      const filtered = filterSequenceByCondition(sequence, arm);
+      const flat = getSequenceFlatMap(filtered);
+      const landsOn = (blockId: string, value: string) => {
+        const [block] = blocksNamed(filtered, blockId);
+        const matches = (block.skip ?? []).filter((skip) => 'value' in skip && skip.value === value);
+        expect(matches.length, `${blockId} = ${value}`).toBeGreaterThan(0);
+        return [...new Set(matches.map((skip) => flat[getConditionTargetIndex(skip, filtered, flat) ?? -1]))];
+      };
+
+      // P1 to P3: item 22 = No misses item 24 but not the listing check, on either card.
+      expect(landsOn('listing1', 'No')).toEqual(['check-listing']);
+      expect(flat[flat.indexOf('item24') + 1]).toBe('check-listing');
+      expect(flat[flat.indexOf('check-listing') + 1]).toMatch(/^listing2-/);
+      // P4
+      expect(landsOn('listing2', 'Neither of them')).toEqual(['item27']);
+      // P5 to P7
+      expect(landsOn('gate-item28', 'No')).toEqual(['item30']);
+      expect(flat.slice(flat.indexOf('item29'), flat.indexOf('item29') + 3)).toEqual(['item29', 'item30', 'check-ai']);
+      // P8 and P9
+      const exit = flat.slice(flat.indexOf('check-ai') + 1);
+      expect(exit.slice(0, 3)).toEqual(arm === 'PROLIFIC' ? ['debrief-p', 'p-complete', 'p-screenout'] : ['debrief-u', 'gift', 'thank-you']);
+      // P10 and P11
+      const prefix = {
+        PROLIFIC: 'p', RIT: 'rit', NORTHEASTERN: 'neu', UTEP: 'utep',
+      }[arm];
+      const screenOut = arm === 'PROLIFIC' ? 'p-screenout' : 'u-ineligible';
+      expect(landsOn(`${prefix}-e1`, 'No')).toEqual([screenOut]);
+      expect(landsOn(`${prefix}-e3`, 'Not sure')).toEqual([screenOut]);
+      expect(landsOn(arm === 'PROLIFIC' ? 'gate-p-screener' : `${prefix}-consent`, 'I do not agree.'))
+        .toEqual([arm === 'PROLIFIC' ? 'p-return' : 'u-declined']);
     });
   });
 
@@ -175,7 +256,7 @@ describe('agent add-on survey gates', () => {
       { blockId: 'gate-item12', followUp: 'item12text', to: 'item13' },
       { blockId: 'gate-item18', followUp: 'item18text', to: 'item19' },
       { blockId: 'gate-item19', followUp: 'item19text', to: 'item20' },
-      { blockId: 'listing1', followUp: 'item24', to: 'listing2' },
+      { blockId: 'listing1', followUp: 'item24', to: 'check-listing' },
       { blockId: 'listing2', followUp: 'item26', to: 'item27' },
     ];
     cases.forEach(({ blockId, followUp, to }) => {

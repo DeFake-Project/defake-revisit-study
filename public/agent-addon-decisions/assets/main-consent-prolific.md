@@ -25,6 +25,10 @@ Thinking back over a past decision, you may find you would do it differently now
 
 We do not ask your name. Your Prolific ID is held only to pay you and to prevent duplicate participation, then deleted. Answers are stored in Firebase under an RIT institutional account in the United States, encrypted in transit and at rest. No analytics or advertising services run on them.
 
+The survey page records when you type, paste, click, move the mouse, scroll, resize the window, or switch to another tab, and how long you spend on each page. It also records your browser type, screen size, and browser language. It does not record which keys you press, text you delete, or the text you paste. This is turned off on consent pages and on pages that ask for contact details.
+
+We use this, along with a few automated checks, to judge the quality of responses, including whether software filled in the survey. A researcher reviews anything that is flagged. None of it affects your payment. It is stored with your answers, under the same code and for the same length of time. The last page explains the checks.
+
 ## If you are in the UK, the EEA, or Switzerland
 
 Rochester Institute of Technology is the data controller. Our lawful basis is your explicit consent, given by ticking the box below, separate from agreeing to take part. You may withdraw that consent by emailing john.sohrawardi@rit.edu. Once your Prolific ID has been deleted, your record can no longer be identified as yours, including by us, so from that point we cannot act on a deletion request. Your data are transferred to the United States, which holds no UK or EU adequacy decision for this transfer. The transfer relies on your explicit consent (Article 49(1)(a) and the Swiss FADP). Your data will not be protected by UK or EU law, and those supervisory authorities have no jurisdiction over the recipient.

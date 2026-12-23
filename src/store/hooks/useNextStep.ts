@@ -18,6 +18,7 @@ import { findBlockForStep } from '../../utils/getSequenceFlatMap';
 import { useStudyConfig } from './useStudyConfig';
 import { decryptIndex, encryptIndex } from '../../utils/encryptDecryptIndex';
 import { useIsAnalysis } from './useIsAnalysis';
+import { isLoggingExcluded } from '../../utils/interactionLogging';
 import { showNotification } from '../../utils/notifications';
 import {
   conditionIsTriggered,
@@ -75,8 +76,9 @@ export function useNextStep() {
       const endTime = Date.now();
       const answerToPersist = collectData ? answer : {};
 
-      // Get current window events. Splice empties the array and returns the removed elements, which handles clearing the array
-      const currentWindowEvents = windowEvents && 'current' in windowEvents && windowEvents.current ? windowEvents.current.splice(0, windowEvents.current.length) : [];
+      // Get current window events. Splice empties the array and returns the removed elements, which handles clearing the array.
+      // A page with logging off saves none. Anything still waiting came from another page, so it stays for the next save.
+      const currentWindowEvents = !isLoggingExcluded(storedAnswer.componentName, studyConfig) && windowEvents && 'current' in windowEvents && windowEvents.current ? windowEvents.current.splice(0, windowEvents.current.length) : [];
 
       if (dataCollectionEnabled && (storedAnswer.endTime === -1 || clickedPrevious)) {
         const toSave = {
@@ -102,7 +104,7 @@ export function useNextStep() {
           };
 
           storageEngine.saveAnswers(answersToPersist).catch(onSaveFailure);
-          if (provenanceGraph) {
+          if (provenanceGraph && studyConfig.uiConfig?.interactionLogging?.saveEditHistory !== false) {
             storageEngine.saveProvenance(provenanceGraph, identifier).catch(onSaveFailure);
           }
         }

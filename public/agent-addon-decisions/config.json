@@ -43,6 +43,7 @@
     },
     "identifierCollection": {
       "retentionDays": 30,
+      "interviewRetentionDays": 90,
       "tabLabel": "Identifier info",
       "fields": [
         {
@@ -54,6 +55,54 @@
           "key": "email",
           "label": "University email address",
           "required": true
+        },
+        {
+          "key": "contact",
+          "label": "Email address or other way to reach you",
+          "required": true
+        }
+      ]
+    },
+    "interactionLogging": {
+      "maskKeys": true,
+      "logPaste": true,
+      "collectIp": false,
+      "saveEditHistory": false,
+      "excludeComponents": [
+        "p-screener-consent",
+        "p-main-consent",
+        "u-consent",
+        "item29",
+        "gift"
+      ]
+    },
+    "responseFlags": {
+      "recallComponent": "check-listing",
+      "aiUse": {
+        "responseId": "check-ai",
+        "strong": [
+          "Yes, to choose or write my answers"
+        ],
+        "moderate": [
+          "Yes, to help word my answers"
+        ]
+      },
+      "honeypot": true,
+      "pasteMinChars": 40,
+      "tabAway": true,
+      "contradictions": [
+        {
+          "label": "No add-ons now, but says a current add-on has access",
+          "all": [
+            {
+              "responseId": "item13",
+              "value": "None right now"
+            },
+            {
+              "responseId": "item17gate",
+              "value": "Yes"
+            }
+          ]
         }
       ]
     }
@@ -993,6 +1042,33 @@
         }
       ]
     },
+    "check-listing": {
+      "type": "questionnaire",
+      "response": [
+        {
+          "id": "check-listing",
+          "prompt": "What was the add-on you just saw meant to help with?",
+          "secondaryText": "Select one.",
+          "type": "radio",
+          "options": [
+            "Editing photos",
+            "Finding emails and setting up meetings",
+            "Tracking expenses",
+            "Translating documents",
+            "I do not remember"
+          ],
+          "location": "belowStimulus",
+          "required": true
+        }
+      ],
+      "correctAnswer": [
+        {
+          "id": "check-listing",
+          "answer": "Finding emails and setting up meetings"
+        }
+      ],
+      "previousButton": true
+    },
     "item26": {
       "type": "questionnaire",
       "previousButton": true,
@@ -1048,17 +1124,18 @@
       "previousButton": true
     },
     "item29": {
-      "type": "questionnaire",
-      "response": [
-        {
-          "id": "item29",
-          "prompt": "What is the best email address or other way to reach you for scheduling?",
-          "secondaryText": "Used only to arrange the interview, then deleted.",
-          "type": "shortText",
-          "location": "belowStimulus",
-          "required": false
-        }
-      ],
+      "type": "react-component",
+      "path": "agent-addon-decisions/assets/IdentifierFields.tsx",
+      "parameters": {
+        "title": "What is the best email address or other way to reach you for scheduling?",
+        "body": "Used only to arrange the interview, then deleted.",
+        "fieldKeys": [
+          "contact"
+        ],
+        "kind": "interview",
+        "allowSkip": true
+      },
+      "response": [],
       "previousButton": true
     },
     "item30": {
@@ -1071,6 +1148,27 @@
           "type": "longText",
           "location": "belowStimulus",
           "required": false
+        }
+      ],
+      "previousButton": true
+    },
+    "check-ai": {
+      "type": "questionnaire",
+      "response": [
+        {
+          "id": "check-ai",
+          "prompt": "Did you use an AI tool for any part of this survey?",
+          "secondaryText": "Your answer will not affect your payment. If more than one fits, pick the main one.",
+          "type": "radio",
+          "options": [
+            "No",
+            "Yes, for translation or accessibility",
+            "Yes, to help word my answers",
+            "Yes, to choose or write my answers",
+            "Prefer not to say"
+          ],
+          "location": "belowStimulus",
+          "required": true
         }
       ],
       "previousButton": true
@@ -1683,7 +1781,7 @@
             "responseId": "item22",
             "value": "No",
             "comparison": "equal",
-            "to": "listing2"
+            "to": "check-listing"
           },
           {
             "name": "listing1-broad",
@@ -1691,11 +1789,12 @@
             "responseId": "item22",
             "value": "No",
             "comparison": "equal",
-            "to": "listing2"
+            "to": "check-listing"
           }
         ]
       },
       "item24",
+      "check-listing",
       {
         "id": "listing2",
         "order": "latinSquare",
@@ -1744,6 +1843,7 @@
       },
       "item29",
       "item30",
+      "check-ai",
       {
         "id": "PROLIFIC",
         "conditional": true,

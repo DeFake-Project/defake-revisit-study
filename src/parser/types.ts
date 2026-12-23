@@ -332,11 +332,60 @@ export interface UIConfig {
    */
   recruitmentEntry?: RecruitmentEntryConfig;
   /**
-   * Opt-in store for direct identifiers (name, email, id, choice).
+   * Opt-in store for direct identifiers (name, email, id, choice, contact).
    * When omitted, no identifier records are written and the analysis tab is hidden.
    * Values are stored apart from survey answers.
    */
   identifierCollection?: IdentifierCollectionConfig;
+  /** Opt-in limits on interaction logging. When omitted, logging is unchanged. */
+  interactionLogging?: InteractionLoggingConfig;
+  /**
+   * Opt-in review flags in the participant table and tidy export. When omitted, neither changes.
+   * Flags are for a researcher to review. They never reject, hide, or filter a participant.
+   */
+  responseFlags?: ResponseFlagsConfig;
+}
+
+/** Limits on what is recorded while a participant uses the study pages. */
+export interface InteractionLoggingConfig {
+  /** Store a key category instead of the key, and no typed characters. */
+  maskKeys?: boolean;
+  /** Log paste events as a field id and character count. Never the text. */
+  logPaste?: boolean;
+  /** Look up and store the participant's IP address. Defaults to true. */
+  collectIp?: boolean;
+  /** Save the per-change history of form answers. Defaults to true. */
+  saveEditHistory?: boolean;
+  /** Components on which no interaction event is recorded. */
+  excludeComponents?: string[];
+}
+
+/** Which signals count toward a participant's review flag. An omitted signal is not checked. */
+export interface ResponseFlagsConfig {
+  /** Component whose `correctAnswer` shows whether earlier material was read. */
+  recallComponent?: string;
+  /** Self-reported AI use. Answers in neither list are not signals. */
+  aiUse?: {
+    /** Response that asks about AI use. */
+    responseId: string;
+    /** Answers that count as a strong signal. */
+    strong: string[];
+    /** Answers that count as a moderate signal. */
+    moderate: string[];
+  };
+  /** Count a ticked hidden checkbox. */
+  honeypot?: boolean;
+  /** Smallest paste into an open-text question that counts, in characters. */
+  pasteMinChars?: number;
+  /** Count leaving the tab at least once per open-text question shown. */
+  tabAway?: boolean;
+  /** Sets of answers that do not fit together. */
+  contradictions?: {
+    /** Reason shown to the analyst. */
+    label: string;
+    /** The contradiction applies when every one of these answers was given. */
+    all: { responseId: string; value: string }[];
+  }[];
 }
 
 /** Query-string rules for studies that must refuse an incomplete or conflicting entry link. */
@@ -355,8 +404,8 @@ export interface RecruitmentEntryConfig {
 
 /** One optional identifier field. A study lists only the fields it actually collects. */
 export interface IdentifierFieldConfig {
-  /** name, email, id, or choice. */
-  key: 'name' | 'email' | 'id' | 'choice';
+  /** name, email, id, choice, or contact. Contact is free text, such as an email address or phone number. */
+  key: 'name' | 'email' | 'id' | 'choice' | 'contact';
   /** Label shown to the participant and as the analysis column header. */
   label: string;
   /** Whether the participant must fill this field in before submitting. Defaults to false. */
@@ -369,6 +418,8 @@ export interface IdentifierFieldConfig {
 export interface IdentifierCollectionConfig {
   /** Days after a record is saved before it becomes eligible for deletion. */
   retentionDays: number;
+  /** Days an interview contact record is kept, when that differs from retentionDays. Defaults to retentionDays. */
+  interviewRetentionDays?: number;
   /** Fields this study may store. Omitted keys are not shown. */
   fields: IdentifierFieldConfig[];
   /** Analysis tab label. Defaults to Identifier info. */

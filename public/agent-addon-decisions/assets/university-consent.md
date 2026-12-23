@@ -25,6 +25,12 @@ There is no course credit. Taking part or not has no effect on your grades, stan
 
 <div class="consent-callout"><strong>Please do not type</strong> passwords, keys, tokens, confidential code, or coursework you are not free to share.</div>
 
+## How you use the survey page
+
+The survey page records when you type, paste, click, move the mouse, scroll, resize the window, or switch to another tab, and how long you spend on each page. It also records your browser type, screen size, and browser language. It does not record which keys you press, text you delete, or the text you paste. This is turned off on consent pages and on pages that ask for contact details.
+
+We use this, along with a few automated checks, to judge the quality of responses, including whether software filled in the survey. A researcher reviews anything that is flagged. None of it affects your payment. It is stored with your answers, under the same code and for the same length of time. The last page explains the checks.
+
 ## The gift card
 
 Everyone who finishes receives a **$10 e-gift card** by email. The last page asks for your name and university email. That information is stored separately from your answers, is used only to send the card, and is deleted once the card has been sent (within 30 days of you finishing, and not later than 90). You may skip it. Your answers still count.

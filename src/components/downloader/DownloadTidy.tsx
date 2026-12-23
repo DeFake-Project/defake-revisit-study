@@ -30,6 +30,7 @@ import { studyComponentToIndividualComponent } from '../../utils/handleComponent
 import { parseConditionParam } from '../../utils/handleConditionLogic';
 import { getAnswerIdentifier, getParticipantQualitativeCodes } from './qualitativeCodes';
 import type { DownloadedQualitativeCodes } from './qualitativeCodes';
+import { computeResponseFlags } from '../../analysis/individualStudy/table/responseFlags';
 
 const OPTIONAL_COMMON_PROPS = [
   'condition',
@@ -135,6 +136,15 @@ function participantDataToRows(
       trialOrder: null,
       responseId: 'metaData',
       answer: metaData,
+      ...(properties.includes('condition') ? { condition: conditionValue } : {}),
+      ...(properties.includes('stage') ? { stage: participant.stage } : {}),
+    }] : []),
+    ...(studyConfig?.uiConfig?.responseFlags ? [{
+      participantId: participant.participantId,
+      trialId: 'responseFlags',
+      trialOrder: null,
+      responseId: 'responseFlags',
+      answer: JSON.stringify(computeResponseFlags(participant, studyConfig)),
       ...(properties.includes('condition') ? { condition: conditionValue } : {}),
       ...(properties.includes('stage') ? { stage: participant.stage } : {}),
     }] : []),
@@ -245,6 +255,8 @@ function participantDataToRows(
         resize: trialAnswer.windowEvents.filter((event) => event[1] === 'resize').length,
         scroll: trialAnswer.windowEvents.filter((event) => event[1] === 'scroll').length,
         visibility: trialAnswer.windowEvents.filter((event) => event[1] === 'visibility').length,
+        paste: trialAnswer.windowEvents.filter((event) => event[1] === 'paste').length,
+        honeypot: trialAnswer.windowEvents.filter((event) => event[1] === 'honeypot').length,
       };
 
       // Add a window events count row for each component
