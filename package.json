@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc && vite build",
     "deploy": "node scripts/assert-no-prolific-placeholders.mjs && yarn build && wrangler deploy",
-    "deploy:preview": "node scripts/assert-no-prolific-placeholders.mjs && yarn build && wrangler versions upload",
+    "deploy:preview": "node scripts/assert-no-prolific-placeholders.mjs && VITE_USE_DEV_DATA=true yarn build && wrangler versions upload",
     "lint": "eslint src",
     "format:configs": "node scripts/format-study-configs.mjs",
     "watch:format": "node scripts/watch-format.mjs",

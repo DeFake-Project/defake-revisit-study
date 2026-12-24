@@ -614,7 +614,7 @@ export abstract class StorageEngine {
 
   protected abstract participantStore: ReturnType<typeof localforage.createInstance>;
 
-  protected collectionPrefix = import.meta.env.DEV ? 'dev-' : 'prod-';
+  protected collectionPrefix = import.meta.env.DEV || import.meta.env.VITE_USE_DEV_DATA === 'true' ? 'dev-' : 'prod-';
 
   protected studyId: string | undefined;
 

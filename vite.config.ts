@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react-swc';
 import { coverageConfigDefaults } from 'vitest/config';
 
 import { getBuildVersion } from './scripts/build-version.mjs';
+import { usesDevData } from './scripts/data-prefix.mjs';
 import { writeLinkPreviews } from './scripts/link-previews.mjs';
 import { watchFormat } from './scripts/watch-format.mjs';
 
@@ -68,6 +69,7 @@ export default defineConfig(({ command, mode }) => {
   return {
     base,
     define: {
+      'import.meta.env.VITE_USE_DEV_DATA': JSON.stringify(String(usesDevData({ ...env, ...process.env }))),
       __REVISIT_BUILD_VERSION__: JSON.stringify(getBuildVersion(process.cwd(), {
         includeBaseRelease: process.env.REVISIT_MAIN_BUILD === 'true',
         pullRequestNumber: process.env.REVISIT_PR_NUMBER,
@@ -117,6 +119,8 @@ export default defineConfig(({ command, mode }) => {
     },
     test: {
       environment: 'jsdom',
+      // Keep unit tests independent of the engine in .env.
+      env: { VITE_STORAGE_ENGINE: 'localStorage' },
       exclude: ['./tests/**', 'node_modules/**', './functions/**'],
       // Custom response lookup imports study assets that unit tests do not render.
       alias: [
