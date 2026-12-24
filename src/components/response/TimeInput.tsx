@@ -1,5 +1,5 @@
 import { TimePicker } from '@mantine/dates';
-import type { FocusEventHandler } from 'react';
+import type { CSSProperties, FocusEventHandler } from 'react';
 import type { TimeResponse } from '../../parser/types';
 import classes from './css/Input.module.css';
 import { InputLabel } from './InputLabel';
@@ -37,6 +37,8 @@ export function TimeResponseInput({
 
   return (
     <TimePicker
+      // Hours, minutes, seconds and AM/PM do not fit the usual 180px in our font.
+      style={response.format === '12h' && response.withSeconds ? { '--response-field-max-width': '210px' } as CSSProperties : undefined}
       {...answer}
       disabled={disabled}
       label={prompt.length > 0 && <InputLabel prompt={prompt} required={required} index={index} enumerateQuestions={enumerateQuestions} infoText={infoText} />}

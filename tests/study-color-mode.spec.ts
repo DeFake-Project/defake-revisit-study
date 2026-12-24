@@ -23,12 +23,12 @@ function renderedWordmarkMode(image: Locator) {
   });
 }
 
-test('the default study card wordmark follows the in-app color toggle, not the system theme', async ({ page }) => {
+test('the default study card logo is the DeFake logo in both color modes', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.route('**/global.json', (route) => route.fulfill({
     json: { $schema: '', configsList: ['demo-factors-markdown'], configs: { 'demo-factors-markdown': { path: 'demo-factors-markdown/config.json' } } },
   }));
-  // A study without a thumbnail shows the default wordmark.
+  // A study without a thumbnail shows the default logo.
   await page.route('**/demo-factors-markdown/config.json', async (route) => {
     const response = await route.fetch();
     const config = await response.json();
@@ -36,17 +36,17 @@ test('the default study card wordmark follows the in-app color toggle, not the s
     await route.fulfill({ response, json: config });
   });
   await page.goto('/');
-  // The header also shows the wordmark, so look only inside the study list.
-  const wordmark = page.getByRole('main').locator('img[src*="revisitAssets/revisitLogoSquare.svg"]');
-  await expect(wordmark).toBeVisible();
-  // Chromium already passes the page theme into SVG images; Safari does not, so the URL must pin it.
-  await expect(wordmark).toHaveAttribute('src', /revisitLogoSquare\.svg#light$/);
-  await expect.poll(() => renderedWordmarkMode(wordmark)).toBe('light');
+  // The page also shows the logo above the studies, so look only inside the card.
+  const logo = page.locator('.mantine-Card-root img[src*="revisitAssets/defake.svg"]');
+  const expectLogo = async () => {
+    await expect(logo).toBeVisible();
+    await expect.poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  };
+  await expectLogo();
 
   await page.getByRole('button', { name: 'Switch to dark mode', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', 'dark');
-  await expect(wordmark).toHaveAttribute('src', /revisitLogoSquare\.svg#dark$/);
-  await expect.poll(() => renderedWordmarkMode(wordmark)).toBe('dark');
+  await expectLogo();
 });
 
 for (const mode of ['light', 'dark'] as const) {

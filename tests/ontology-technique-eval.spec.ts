@@ -134,10 +134,14 @@ test('ontology technique evaluation inserts a required Task A attention check af
   await expect(page.getByText(/set confidence to 1 for this item only/i)).toBeVisible();
   await expect(page.getByRole('radio', { name: 'Yes, it applies' })).toHaveCount(0);
   await expect(page.getByRole('radio', { name: 'Not determinable', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
+  // Next stays clickable, as in every reVISit study, but an unanswered check keeps the participant here.
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.getByText('Please answer this question to continue.')).toHaveCount(2);
+  await expect(page.locator('#attention-check-a')).toBeVisible();
   await page.getByRole('radio', { name: 'Not determinable', exact: true }).click();
   await page.getByRole('radio', { name: '1 — Not at all confident' }).click();
-  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
+  await nextClick(page);
+  await expect(page.locator('#attention-check-a')).toHaveCount(0);
 });
 
 test('ontology technique evaluation captures and locks a Prolific ID', async ({ page }) => {

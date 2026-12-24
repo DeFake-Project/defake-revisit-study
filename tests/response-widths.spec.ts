@@ -708,7 +708,7 @@ for (const example of [
   { id: 'time-seconds-response', format: '24h', seconds: true },
   { id: 'time-seconds-response', format: '12h', seconds: true },
 ]) {
-  test(`180px time input fits ${example.format} with seconds ${example.seconds}`, async ({ page }) => {
+  test(`time input fits ${example.format} with seconds ${example.seconds}`, async ({ page }) => {
     if (example.format === '12h' && example.seconds) {
       await page.route('**/demo-form-elements/config.json', async (route) => {
         const result = await route.fetch();
@@ -720,7 +720,7 @@ for (const example of [
     await page.goto('/demo-form-elements/reviewer-Text%20Validation');
     const response = page.locator(`#${example.id}`);
     const wrapper = response.locator('.mantine-Input-wrapper');
-    await expect(wrapper).toHaveCSS('width', '180px');
+    await expect(wrapper).toHaveCSS('width', example.format === '12h' && example.seconds ? '210px' : '180px');
     const inputs = response.locator('input:not([type="hidden"])');
     await expect(inputs).toHaveCount(2 + Number(example.seconds) + Number(example.format === '12h'));
     await inputs.nth(0).fill('02');

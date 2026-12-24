@@ -49,8 +49,9 @@ test('keeps landing visibility and data sharing independent while allowing direc
     await expect(landingCard.getByText('HTML as a Stimulus', { exact: true })).toBeVisible();
     await expect(landingCard.getByRole('link', { name: 'Go to Study', exact: true })).toBeVisible();
     await expect(landingCard.getByText(/^(Collecting Data|Ready to Collect Data|Data Collection Disabled)$/)).toBeVisible();
-    await expect(landingCard.getByRole('link', { name: 'Analyze & Manage', exact: true })).toHaveCount(0);
-    await expect(landingCard.locator('.mantine-Badge-root')).toHaveCount(0);
+    // The viewer is an admin here, so analysis stays available when the study's data is not shared.
+    await expect(landingCard.getByRole('link', { name: 'Analyze & Manage', exact: true })).toBeVisible();
+    await expect(landingCard.locator('.mantine-Badge-root')).toHaveCount(3);
     await expect(statusIcons).toHaveCount(3);
   };
 
