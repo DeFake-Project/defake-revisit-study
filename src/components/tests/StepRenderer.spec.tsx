@@ -9,10 +9,15 @@ import { shouldConfirmTabClose } from '../../utils/closeTabConfirmation';
 import { LocalStorageEngine } from '../../storage/engines/LocalStorageEngine';
 import { StorageObject, StorageObjectType } from '../../storage/engines/types';
 import { ParticipantData } from '../../storage/types';
-import { StoredAnswer } from '../../store/types';
+import { EventType, StoredAnswer } from '../../store/types';
+import { InteractionLoggingConfig } from '../../parser/types';
 
 // ── mocks ─────────────────────────────────────────────────────────────────────
 
+let mockComponent = 'intro';
+let mockInteractionLogging: InteractionLoggingConfig | undefined;
+let mockUseRealDebounce = false;
+let mockWindowEvents: { current: EventType[] } = { current: [] };
 const mockDispatch = vi.fn();
 const mockSetAlertModal = vi.fn((payload) => ({ type: 'setAlertModal', payload }));
 const mockSubscribeToParticipantDataWriteErrors = vi.fn();
@@ -99,6 +104,7 @@ vi.mock('../../store/hooks/useStudyConfig', () => ({
       sidebarWidth: 300,
       showTitleBar: true,
       windowEventDebounceTime: 100,
+      ...(mockInteractionLogging ? { interactionLogging: mockInteractionLogging } : {}),
     },
     components: {},
     sequences: {},
@@ -110,7 +116,12 @@ vi.mock('../../store/hooks/useIsAnalysis', () => ({
 }));
 
 vi.mock('../../store/hooks/useWindowEvents', () => ({
-  WindowEventsContext: { Provider: ({ children }: { children: ReactNode }) => <span>{children}</span> },
+  WindowEventsContext: {
+    Provider: ({ children, value }: { children: ReactNode; value: { current: EventType[] } }) => {
+      mockWindowEvents = value;
+      return <span>{children}</span>;
+    },
+  },
 }));
 
 vi.mock('../../store/hooks/useRecording', () => ({
@@ -158,7 +169,7 @@ vi.mock('../../storage/storageEngineHooks', () => ({
 }));
 
 vi.mock('../../routes/utils', () => ({
-  useCurrentComponent: () => 'intro',
+  useCurrentComponent: () => mockComponent,
 }));
 
 vi.mock('../../utils/handleComponentInheritance', () => ({
@@ -181,6 +192,7 @@ vi.mock('../../utils/closeTabConfirmation', () => ({
 
 vi.mock('react-router', () => ({
   Outlet: () => <div data-testid="outlet" />,
+  useParams: () => ({}),
 }));
 
 vi.mock('@mantine/core', () => ({
@@ -202,9 +214,14 @@ vi.mock('@tabler/icons-react', () => ({
   IconArrowLeft: () => null,
 }));
 
-vi.mock('lodash.debounce', () => ({
-  default: (fn: (...args: unknown[]) => unknown) => fn,
-}));
+vi.mock('lodash.debounce', async (importOriginal) => {
+  const { default: realDebounce } = await importOriginal() as { default: (...args: unknown[]) => unknown };
+  return {
+    default: (fn: (...args: unknown[]) => unknown, ...args: unknown[]) => (
+      mockUseRealDebounce ? realDebounce(fn, ...args) : Object.assign((...eventArgs: unknown[]) => fn(...eventArgs), { cancel: () => {} })
+    ),
+  };
+});
 
 // ── tests ─────────────────────────────────────────────────────────────────────
 
@@ -339,5 +356,92 @@ describe('StepRenderer', () => {
     act(() => { unmount(); });
     addEventSpy.mockRestore();
     vi.mocked(shouldConfirmTabClose).mockReturnValue(false);
+  });
+
+  describe('interaction logging', () => {
+    const studyLogging = { maskKeys: true, logPaste: true, excludeComponents: ['consent'] };
+    const recorded = (type: string) => mockWindowEvents.current.filter((event) => event[1] === type).map((event) => event[2]);
+
+    function typeSecret() {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
+      window.dispatchEvent(new InputEvent('input', { data: 's' }));
+      window.dispatchEvent(new KeyboardEvent('keyup', { key: 's' }));
+    }
+
+    function pasteText(target: EventTarget, text: string) {
+      const event = new Event('paste', { bubbles: true });
+      Object.defineProperty(event, 'clipboardData', { value: { getData: () => text } });
+      target.dispatchEvent(event);
+    }
+
+    beforeEach(() => {
+      mockComponent = 'intro';
+      mockInteractionLogging = undefined;
+      mockUseRealDebounce = false;
+    });
+
+    afterEach(() => {
+      mockComponent = 'intro';
+      mockInteractionLogging = undefined;
+      mockUseRealDebounce = false;
+      vi.useRealTimers();
+    });
+
+    test('is unchanged when the study does not set it', async () => {
+      await act(async () => render(<StepRenderer />));
+      typeSecret();
+      pasteText(window, 'pasted');
+      expect(recorded('keydown')).toEqual(['s']);
+      expect(recorded('keyup')).toEqual(['s']);
+      expect(recorded('input')).toEqual(['s']);
+      expect(recorded('paste')).toEqual([]);
+    });
+
+    test('masks keys and typed characters', async () => {
+      mockInteractionLogging = studyLogging;
+      await act(async () => render(<StepRenderer />));
+      typeSecret();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace' }));
+      expect(recorded('keydown')).toEqual(['char', 'Backspace']);
+      expect(recorded('keyup')).toEqual(['char']);
+      expect(recorded('input')).toEqual(['']);
+    });
+
+    test('logs a paste without its text, and stops after unmount', async () => {
+      mockInteractionLogging = studyLogging;
+      const { unmount } = await act(async () => render(<StepRenderer />));
+      pasteText(window, 'pasted');
+      expect(recorded('paste')).toEqual([{ field: '', length: 6 }]);
+      act(() => { unmount(); });
+      pasteText(window, 'pasted');
+      expect(recorded('paste')).toHaveLength(1);
+    });
+
+    test('records nothing on an excluded page, and follows the page as it changes', async () => {
+      mockInteractionLogging = studyLogging;
+      mockComponent = 'consent';
+      const { rerender } = await act(async () => render(<StepRenderer />));
+      typeSecret();
+      pasteText(window, 'pasted');
+      window.dispatchEvent(new Event('scroll'));
+      expect(mockWindowEvents.current).toEqual([]);
+
+      mockComponent = 'intro';
+      await act(async () => rerender(<StepRenderer />));
+      typeSecret();
+      expect(recorded('keydown')).toEqual(['char']);
+    });
+
+    test('does not let a late event land on the next page', async () => {
+      vi.useFakeTimers();
+      mockUseRealDebounce = true;
+      mockInteractionLogging = studyLogging;
+      const { rerender } = await act(async () => render(<StepRenderer />));
+      typeSecret();
+      mockComponent = 'consent';
+      await act(async () => rerender(<StepRenderer />));
+      vi.advanceTimersByTime(500);
+      expect(mockWindowEvents.current).toEqual([]);
+    });
   });
 });

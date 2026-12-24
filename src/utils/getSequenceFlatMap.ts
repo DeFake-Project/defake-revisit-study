@@ -46,7 +46,8 @@ function _findBlockForStep(sequence: Sequence, pathOrStep: string | number, dist
   let componentsSeen = 0;
   for (let i = 0; i < sequence.components.length; i += 1) {
     const component = sequence.components[i];
-    if (typeof component === 'string') {
+    // A dynamic block is one step in the flat sequence, so it counts the same as a single component.
+    if (typeof component === 'string' || isDynamicBlock(component)) {
       if (typeof pathOrStep === 'number' && pathOrStep === (distance + componentsSeen)) {
         return [{
           currentBlock: sequence,

@@ -50,7 +50,9 @@ let mockSequence: {
 let mockFlatSequence: string[];
 let mockStudyConfig: {
   components: Record<string, unknown>;
+  uiConfig?: Record<string, unknown>;
 };
+let mockWindowEvents: { current: unknown[] };
 let mockTrialValidation: Record<string, unknown>;
 let capturedIsNextDisabled: boolean | undefined;
 
@@ -112,7 +114,7 @@ vi.mock('../useStoredAnswer', () => ({
 }));
 
 vi.mock('../useWindowEvents', () => ({
-  useWindowEvents: () => ({ current: [] }),
+  useWindowEvents: () => mockWindowEvents,
 }));
 
 vi.mock('../useStudyConfig', () => ({
@@ -154,6 +156,7 @@ describe('useNextStep', () => {
     mockSetAlertModal.mockClear();
     mockDispatch.mockClear();
     mockAnswers = {};
+    mockWindowEvents = { current: [] };
     mockTrialValidation = {
       intro_0: {
         aboveStimulus: { valid: false, values: {} },
@@ -254,6 +257,37 @@ describe('useNextStep', () => {
       show: true,
       title: 'Failed to Save Response',
     }));
+  });
+
+  test('does not save edit history when the study turns it off', () => {
+    mockStudyConfig.uiConfig = { interactionLogging: { saveEditHistory: false } };
+    renderToStaticMarkup(<HookHarness />);
+    capturedGoToNextStep?.();
+    expect(mockSaveAnswers).toHaveBeenCalledTimes(1);
+    expect(mockSaveProvenance).not.toHaveBeenCalled();
+
+    mockStudyConfig.uiConfig = { interactionLogging: {} };
+    renderToStaticMarkup(<HookHarness />);
+    mockStoredAnswer.endTime = -1;
+    capturedGoToNextStep?.();
+    expect(mockSaveProvenance).toHaveBeenCalledTimes(1);
+  });
+
+  test('saves no events on a page with logging off, and keeps another page\'s events for the next save', () => {
+    const event = [1, 'keydown', 'char'];
+    mockWindowEvents = { current: [event] };
+    mockStudyConfig.uiConfig = { interactionLogging: { excludeComponents: ['intro'] } };
+    renderToStaticMarkup(<HookHarness />);
+    capturedGoToNextStep?.();
+    expect(mockSaveTrialAnswer).toHaveBeenLastCalledWith(expect.objectContaining({ windowEvents: [] }));
+    expect(mockWindowEvents.current).toEqual([event]);
+
+    mockStudyConfig.uiConfig = {};
+    mockStoredAnswer.endTime = -1;
+    renderToStaticMarkup(<HookHarness />);
+    capturedGoToNextStep?.();
+    expect(mockSaveTrialAnswer).toHaveBeenLastCalledWith(expect.objectContaining({ windowEvents: [event] }));
+    expect(mockWindowEvents.current).toEqual([]);
   });
 
   test('schedules the queued write and navigates without flushing it', async () => {

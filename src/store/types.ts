@@ -43,7 +43,11 @@ type MouseMoveEvent = [number, 'mousemove', number[]];
 type ResizeEvent = [number, 'resize', number[]];
 type ScrollEvent = [number, 'scroll', number[]];
 type VisibilityEvent = [number, 'visibility', string];
-export type EventType = MouseMoveEvent | MouseDownEvent | MouseUpEvent | KeydownEvent | KeyupEvent | ScrollEvent | FocusEvent | InputEvent | ResizeEvent | VisibilityEvent;
+/** The field pasted into and the number of characters. Never the text. */
+type PasteEvent = [number, 'paste', { field: string; length: number }];
+/** The name of a hidden checkbox that was ticked. */
+type HoneypotEvent = [number, 'honeypot', string];
+export type EventType = MouseMoveEvent | MouseDownEvent | MouseUpEvent | KeydownEvent | KeyupEvent | ScrollEvent | FocusEvent | InputEvent | ResizeEvent | VisibilityEvent | PasteEvent | HoneypotEvent;
 
 export type ValidationStatus = {
   valid: boolean;
@@ -97,7 +101,7 @@ export interface StoredAnswer {
   /** Time that the user ended interaction with the component in epoch milliseconds. */
   endTime: number;
   /**
-   * A list containing the time (in epoch milliseconds), the action (focus, input, keypress, mousedown, mouseup, mousemove, resize, scroll or visibility), and then either a coordinate pertaining to where the event took place on the screen or string related to such event. Below is an example of the windowEvents list.
+   * A list containing the time (in epoch milliseconds), the action (focus, input, keypress, mousedown, mouseup, mousemove, resize, scroll, visibility, paste or honeypot), and then either a coordinate pertaining to where the event took place on the screen or string related to such event. A paste stores the field id and character count, never the text. Below is an example of the windowEvents list.
    *
    * ```json
    * "windowEvents": [

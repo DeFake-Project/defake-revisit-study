@@ -1,11 +1,10 @@
 import { AppShell, Button, Flex } from '@mantine/core';
-import { Outlet } from 'react-router';
+import { Outlet, useParams } from 'react-router';
 import {
-  useEffect, useMemo, useRef,
+  useEffect, useLayoutEffect, useMemo, useRef,
   useState,
 } from 'react';
 import type { CSSProperties } from 'react';
-import debounce from 'lodash.debounce';
 import { IconArrowLeft } from '@tabler/icons-react';
 import { AppAside } from './interface/AppAside';
 import { AppHeader } from './interface/AppHeader';
@@ -28,6 +27,9 @@ import { ReplayContext, useReplay } from '../store/hooks/useReplay';
 import { DeviceWarning } from './interface/DeviceWarning';
 import { handleBeforeUnload, shouldConfirmTabClose } from '../utils/closeTabConfirmation';
 import { useStorageEngine } from '../storage/storageEngineHooks';
+import {
+  createEventDebouncer, isLoggingExcluded, maskKey, pasteEvent,
+} from '../utils/interactionLogging';
 
 const STUDY_BROWSER_WIDTH = 360;
 
@@ -75,54 +77,79 @@ export function StepRenderer() {
     });
   }, [dispatch, setAlertModal, storageEngine]);
 
+  // The listeners below are attached once, so they read the current page and config from this ref.
+  const { index, funcIndex } = useParams();
+  const loggingContext = useRef({ currentComponent, studyConfig });
+  const eventDebouncer = useRef(createEventDebouncer(
+    () => isLoggingExcluded(loggingContext.current.currentComponent, loggingContext.current.studyConfig),
+  ));
+  useLayoutEffect(() => {
+    loggingContext.current = { currentComponent, studyConfig };
+    if (studyConfig.uiConfig.interactionLogging) {
+      eventDebouncer.current.cancelPendingEvents();
+    }
+  }, [currentComponent, studyConfig, index, funcIndex]);
+
   // Attach event listeners
   useEffect(() => {
+    const { debounceEvent } = eventDebouncer.current;
+    const loggingOptions = () => loggingContext.current.studyConfig.uiConfig.interactionLogging;
+    const keyToStore = (key: string) => (loggingOptions()?.maskKeys ? maskKey(key) : key);
+
     // Focus
-    const focusListener = debounce((e: FocusEvent) => {
+    const focusListener = debounceEvent((e: FocusEvent) => {
       windowEvents.current.push([Date.now(), 'focus', e.target instanceof HTMLElement ? e.target.tagName : '']);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
 
     // Inputs
-    const inputListener = debounce((e: InputEvent) => {
-      windowEvents.current.push([Date.now(), 'input', e.data ?? '']);
+    const inputListener = debounceEvent((e: InputEvent) => {
+      windowEvents.current.push([Date.now(), 'input', loggingOptions()?.maskKeys ? '' : e.data ?? '']);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
 
     // Keyboard
-    const keydownListener = debounce((e: KeyboardEvent) => {
-      windowEvents.current.push([Date.now(), 'keydown', e.key]);
+    const keydownListener = debounceEvent((e: KeyboardEvent) => {
+      windowEvents.current.push([Date.now(), 'keydown', keyToStore(e.key)]);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
-    const keyupListener = debounce((e: KeyboardEvent) => {
-      windowEvents.current.push([Date.now(), 'keyup', e.key]);
+    const keyupListener = debounceEvent((e: KeyboardEvent) => {
+      windowEvents.current.push([Date.now(), 'keyup', keyToStore(e.key)]);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
 
     // Mouse/Pointer/Touch
-    const mouseDownListener = debounce((e: MouseEvent) => {
+    const mouseDownListener = debounceEvent((e: MouseEvent) => {
       windowEvents.current.push([Date.now(), 'mousedown', [e.clientX, e.clientY]]);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
 
-    const mouseUpListener = debounce((e: MouseEvent) => {
+    const mouseUpListener = debounceEvent((e: MouseEvent) => {
       windowEvents.current.push([Date.now(), 'mouseup', [e.clientX, e.clientY]]);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
 
     // Window resizing
-    const resizeListener = debounce(() => {
+    const resizeListener = debounceEvent(() => {
       windowEvents.current.push([Date.now(), 'resize', [window.innerWidth, window.innerHeight]]);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
 
     // Mouse movement
-    const mouseMoveListener = debounce((e: MouseEvent) => {
+    const mouseMoveListener = debounceEvent((e: MouseEvent) => {
       windowEvents.current.push([Date.now(), 'mousemove', [e.clientX, e.clientY]]);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
 
     // Scroll
-    const scrollListener = debounce(() => {
+    const scrollListener = debounceEvent(() => {
       windowEvents.current.push([Date.now(), 'scroll', [window.scrollX, window.scrollY]]);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
 
     // Visibility change
-    const visibilityListener = debounce(() => {
+    const visibilityListener = debounceEvent(() => {
       windowEvents.current.push([Date.now(), 'visibility', document.visibilityState]);
     }, windowEventDebounceTime, { maxWait: windowEventDebounceTime });
+
+    // Paste is not debounced, so no paste is lost
+    const pasteListener = (e: ClipboardEvent) => {
+      const { currentComponent: component, studyConfig: config } = loggingContext.current;
+      if (loggingOptions()?.logPaste && !isLoggingExcluded(component, config)) {
+        windowEvents.current.push(pasteEvent(e, Date.now()));
+      }
+    };
 
     window.addEventListener('focus', focusListener, true);
     window.addEventListener('input', inputListener as () => void);
@@ -134,6 +161,7 @@ export function StepRenderer() {
     window.addEventListener('mousemove', mouseMoveListener);
     window.addEventListener('scroll', scrollListener);
     document.addEventListener('visibilitychange', visibilityListener);
+    window.addEventListener('paste', pasteListener);
 
     return () => {
       window.removeEventListener('focus', focusListener, true);
@@ -146,6 +174,7 @@ export function StepRenderer() {
       window.removeEventListener('mousemove', mouseMoveListener);
       window.removeEventListener('scroll', scrollListener);
       document.removeEventListener('visibilitychange', visibilityListener);
+      window.removeEventListener('paste', pasteListener);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

@@ -10,7 +10,7 @@ import {
 import { useParams } from 'react-router';
 import { usePreviousStep } from '../usePreviousStep';
 import { useCurrentStep } from '../../../routes/utils';
-import { findFuncBlock, getSequenceFlatMap } from '../../../utils/getSequenceFlatMap';
+import { findFuncBlock } from '../../../utils/getSequenceFlatMap';
 import { useIsAnalysis } from '../useIsAnalysis';
 import type { StoreState } from '../../types';
 
@@ -18,6 +18,7 @@ import type { StoreState } from '../../types';
 const mockNavigate = vi.fn();
 const mockDispatch = vi.fn();
 const mockDeleteDynamicBlockAnswers = vi.fn(() => ({ type: 'deleteDynamicBlockAnswers' }));
+const mockFlatSequence = vi.fn(() => ['intro', 'trial1', 'end']);
 const mockUseStoreSelector = vi.fn((selector: (s: StoreState) => unknown) => selector({ answers: {} } as StoreState));
 
 vi.mock('react-router', () => ({
@@ -46,6 +47,7 @@ vi.mock('../useStudyConfig', () => ({
 }));
 
 vi.mock('../../store', () => ({
+  useFlatSequence: () => mockFlatSequence(),
   useStoreDispatch: () => mockDispatch,
   useStoreActions: () => ({ deleteDynamicBlockAnswers: mockDeleteDynamicBlockAnswers }),
   useStoreSelector: (...args: Parameters<typeof mockUseStoreSelector>) => mockUseStoreSelector(...args),
@@ -57,14 +59,12 @@ vi.mock('../../../utils/encryptDecryptIndex', () => ({
 }));
 
 vi.mock('../../../utils/getSequenceFlatMap', () => ({
-  getSequenceFlatMap: vi.fn(() => ['intro', 'trial1', 'end']),
   findFuncBlock: vi.fn(() => null),
 }));
 
 const useParamsMock = vi.mocked(useParams);
 const useCurrentStepMock = vi.mocked(useCurrentStep);
 const useIsAnalysisMock = vi.mocked(useIsAnalysis);
-const getSequenceFlatMapMock = vi.mocked(getSequenceFlatMap);
 const findFuncBlockMock = vi.mocked(findFuncBlock);
 
 beforeEach(() => {
@@ -72,6 +72,7 @@ beforeEach(() => {
   useParamsMock.mockReturnValue({});
   useCurrentStepMock.mockReturnValue(1);
   useIsAnalysisMock.mockReturnValue(false);
+  mockFlatSequence.mockReturnValue(['intro', 'trial1', 'end']);
   mockDispatch.mockReset();
   mockDeleteDynamicBlockAnswers.mockClear();
 });
@@ -143,6 +144,21 @@ describe('goToPreviousStep', () => {
     expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining('/0'));
   });
 
+  test('reads the participant order, not the config order, to find dynamic blocks', () => {
+    // The config lists other conditions first, so its step 1 can be a dynamic block that is step 3 here.
+    mockFlatSequence.mockReturnValue(['consent', 'listing', 'followUp', 'dynamic-block', 'end']);
+    useCurrentStepMock.mockReturnValue(2);
+    findFuncBlockMock.mockImplementation((componentId: string) => (
+      componentId === 'dynamic-block' ? ({ id: 'dynamic-block' } as never) : undefined
+    ));
+
+    const { result } = renderHook(() => usePreviousStep());
+    act(() => result.current.goToPreviousStep());
+
+    expect(findFuncBlockMock).toHaveBeenCalledExactlyOnceWith('listing', expect.anything());
+    expect(mockNavigate).toHaveBeenCalledWith(expect.stringMatching(/\/1$/));
+  });
+
   // --- Analysis-specific tests from original file ---
 
   test('disables the previous button during analysis replay', () => {
@@ -161,7 +177,7 @@ describe('goToPreviousStep', () => {
   test('does not delete dynamic replay answers when moving backward in analysis replay', async () => {
     useIsAnalysisMock.mockReturnValue(true);
     useParamsMock.mockReturnValue({ funcIndex: '1' });
-    vi.mocked(getSequenceFlatMapMock).mockReturnValue(['intro', 'dynamic-block', 'end']);
+    mockFlatSequence.mockReturnValue(['intro', 'dynamic-block', 'end']);
     vi.mocked(findFuncBlockMock).mockReturnValue({ id: 'dynamic-block' } as never);
 
     const { result } = renderHook(() => usePreviousStep());
@@ -174,7 +190,7 @@ describe('goToPreviousStep', () => {
   test('skips unanswered dynamic blocks when moving backward in analysis replay', async () => {
     useIsAnalysisMock.mockReturnValue(true);
     useCurrentStepMock.mockReturnValue(2);
-    vi.mocked(getSequenceFlatMapMock).mockReturnValue(['intro', 'dynamic-block', 'end']);
+    mockFlatSequence.mockReturnValue(['intro', 'dynamic-block', 'end']);
     vi.mocked(findFuncBlockMock).mockImplementation((componentId: string) => (
       componentId === 'dynamic-block' ? ({ id: 'dynamic-block' } as never) : undefined
     ));

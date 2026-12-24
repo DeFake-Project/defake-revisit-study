@@ -3,15 +3,19 @@ import {
 } from '@mantine/core';
 import { useEffect, useMemo, useState } from 'react';
 import { IdentifierFieldConfig } from '../../../parser/types';
+import { IdentifierKind, identifierRetentionDays } from '../../../storage/identifierRecords';
 import { useStorageEngine } from '../../../storage/storageEngineHooks';
 import { useStoreSelector } from '../../../store/store';
 import { StimulusParams } from '../../../store/types';
+import { useStoredAnswer } from '../../../store/hooks/useStoredAnswer';
 import { useStudyConfig } from '../../../store/hooks/useStudyConfig';
 
 type IdentifierParameters = {
   title: string;
   body: string;
   fieldKeys: IdentifierFieldConfig['key'][];
+  /** Which record the fields belong to. Defaults to the gift-card record. */
+  kind?: IdentifierKind;
   allowSkip?: boolean;
   skipLabel?: string;
 };
@@ -28,18 +32,23 @@ export default function IdentifierFields({ parameters, setAnswer }: StimulusPara
   const [values, setValues] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<'saved' | 'skipped' | null>(null);
+  // Set when the participant returns to this page with Back. The choice stands unless they save again.
+  const earlierChoice = useStoredAnswer()?.answer?.identifierSubmitted;
+  const status = done ?? earlierChoice;
 
   useEffect(() => {
     if (!done) {
-      setAnswer({ status: false, answers: {} });
+      setAnswer(earlierChoice
+        ? { status: true, answers: { identifierSubmitted: earlierChoice } }
+        : { status: false, answers: {} });
     }
-  }, [done, setAnswer]);
+  }, [done, earlierChoice, setAnswer]);
 
-  const finish = (status: 'saved' | 'skipped') => {
-    setDone(status);
+  const finish = (choice: 'saved' | 'skipped') => {
+    setDone(choice);
     setAnswer({
       status: true,
-      answers: { identifierSubmitted: status },
+      answers: { identifierSubmitted: choice },
     });
   };
 
@@ -56,7 +65,12 @@ export default function IdentifierFields({ parameters, setAnswer }: StimulusPara
     const payload = Object.fromEntries(
       fields.map((field) => [field.key, (values[field.key] || '').trim()]),
     );
-    await storageEngine.saveIdentifierFields(participantId, payload, collection.retentionDays);
+    await storageEngine.saveIdentifierFields(
+      participantId,
+      payload,
+      identifierRetentionDays(collection, parameters.kind),
+      parameters.kind,
+    );
     setError(null);
     finish('saved');
   };
@@ -69,8 +83,8 @@ export default function IdentifierFields({ parameters, setAnswer }: StimulusPara
     <Stack maw={640} p="md" gap="md">
       <Title order={3}>{parameters.title}</Title>
       <Text>{parameters.body}</Text>
-      {done === 'saved' && <Text>Saved. This is stored separately from your survey answers. Continue when you are ready.</Text>}
-      {done === 'skipped' && <Text>Skipped. Nothing identifying was saved on this page. Continue when you are ready.</Text>}
+      {status === 'saved' && <Text>Saved. This is stored separately from your survey answers. Continue when you are ready.</Text>}
+      {status === 'skipped' && <Text>Skipped. Nothing identifying was saved on this page. Continue when you are ready.</Text>}
       {!done && fields.map((field) => (
         field.options ? (
           <Select
@@ -86,7 +100,11 @@ export default function IdentifierFields({ parameters, setAnswer }: StimulusPara
             key={field.key}
             label={field.label}
             value={values[field.key] || ''}
-            onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.currentTarget.value }))}
+            onChange={(event) => {
+              // Read now. React clears currentTarget before a queued update runs.
+              const { value } = event.currentTarget;
+              setValues((current) => ({ ...current, [field.key]: value }));
+            }}
             required={field.required}
           />
         )
@@ -95,7 +113,7 @@ export default function IdentifierFields({ parameters, setAnswer }: StimulusPara
       {!done && (
         <Stack gap="xs">
           <Button onClick={submit} maw={240}>Save and continue</Button>
-          {parameters.allowSkip && (
+          {parameters.allowSkip && earlierChoice !== 'saved' && (
             <Button variant="subtle" onClick={() => finish('skipped')} maw={320}>
               {parameters.skipLabel || 'Skip'}
             </Button>

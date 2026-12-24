@@ -24,6 +24,7 @@ import { TimelineMode } from '../replay/timelineLayout';
 import { youtubeReadableDuration } from '../../../utils/humanReadableDuration';
 import { getSequenceFlatMap } from '../../../utils/getSequenceFlatMap';
 import { MetaCell } from './MetaCell';
+import { responseFlagColumn } from './ResponseFlagCell';
 import { componentAnswersAreCorrect } from '../../../utils/correctAnswer';
 import { studyComponentToIndividualComponent } from '../../../utils/handleComponentInheritance';
 
@@ -119,6 +120,7 @@ export function TableView({
                 ));
         },
       },
+      ...(studyConfig.uiConfig.responseFlags ? [responseFlagColumn(studyConfig)] : []),
       {
         accessorKey: 'participantIndex',
         header: '#',

@@ -1,4 +1,5 @@
 import { Box, Text, Title } from '@mantine/core';
+import { HiddenCheck } from '../../../components/HiddenCheck';
 import { ParticipantData } from '../../../parser/types';
 import { StimulusParams } from '../../../store/types';
 import { findResponseValue } from './answerLookup';
@@ -12,6 +13,7 @@ export default function PipedAddon({ answers }: StimulusParams<Record<string, ne
       <Text mt="md" p="md" bg="gray.0" style={{ borderLeft: '4px solid var(--mantine-color-blue-6)' }}>
         {description || 'You did not enter a description.'}
       </Text>
+      <HiddenCheck />
     </Box>
   );
 }

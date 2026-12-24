@@ -31,6 +31,8 @@ Your answers are stored under a randomly assigned code. We do not ask your name 
 
 Taking part is your choice. Nothing happens if you decline, and it does not affect your standing on Prolific.
 
+The page also records when you type, paste, click, scroll, or switch tabs, along with your browser type, screen size, and browser language. It does not record which keys you press or the text you paste. We use this to check response quality, and it does not affect your payment.
+
 ## Questions
 
 **About the study:** Saniat Javid Sohrawardi, john.sohrawardi@rit.edu. You may also contact Ziming Zhao at z.zhao@northeastern.edu or Matthew Wright at matthew.wright@rit.edu.

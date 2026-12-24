@@ -377,6 +377,8 @@ describe('getTableData', () => {
             [108, 'resize', [800, 600]],
             [109, 'scroll', [0, 100]],
             [110, 'visibility', 'visible'],
+            [111, 'paste', { field: 'response', length: 50 }],
+            [112, 'honeypot', 'confirm_reviewed'],
           ],
         },
       },
@@ -416,8 +418,24 @@ describe('getTableData', () => {
         resize: 1,
         scroll: 1,
         visibility: 1,
+        paste: 1,
+        honeypot: 1,
       }),
     }));
+  });
+
+  test('adds one review flag row per participant only when the study sets responseFlags', async () => {
+    const participant = makeParticipant();
+    participant.answers.testComponent_0.windowEvents = [[1, 'honeypot', 'confirm_reviewed']];
+    const flagged = { ...configSimple, uiConfig: { ...configSimple.uiConfig, responseFlags: { honeypot: true } } };
+
+    const withFlags = await getTableData(['answer'], [participant], makeStorageEngine({ 'hash-1': flagged }), 'test-study');
+    const flagRows = withFlags.rows.filter((row) => row.responseId === 'responseFlags');
+    expect(flagRows).toHaveLength(1);
+    expect(JSON.parse(flagRows[0].answer)).toEqual({ level: 'High', reasons: ['Ticked the hidden checkbox'] });
+
+    const without = await getTableData(['answer'], [participant], makeStorageEngine({ 'hash-1': configSimple }), 'test-study');
+    expect(without.rows.filter((row) => row.responseId === 'responseFlags')).toHaveLength(0);
   });
 
   test('keeps participant-derived rows when an answer references a missing component in an available config', async () => {

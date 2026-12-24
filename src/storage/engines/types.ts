@@ -9,7 +9,10 @@ import { shouldPreferCachedParticipantData } from './utils/participantDataRecove
 import { RevisitNotification } from '../../utils/notifications';
 import { parseConditionParam } from '../../utils/handleConditionLogic';
 import {
+  IDENTIFIER_KINDS,
+  IdentifierKind,
   IdentifierRecord,
+  identifierRecordPath,
   isIdentifierRecord,
   mergeIdentifierFields,
 } from '../identifierRecords';
@@ -1452,40 +1455,48 @@ export abstract class StorageEngine {
     participantId: string,
     fields: IdentifierRecord['fields'],
     retentionDays: number,
+    kind: IdentifierKind = 'gift',
   ): Promise<IdentifierRecord> {
     await this.verifyStudyDatabase();
-    const existing = await this.getIdentifierRecord(participantId);
-    const record = mergeIdentifierFields(existing, participantId, fields, retentionDays, Date.now());
-    await this._pushToStorage(`identifiers/${participantId}`, 'identifierRecord', record);
+    const existing = await this.getIdentifierRecord(participantId, undefined, kind);
+    const record = mergeIdentifierFields(existing, participantId, fields, retentionDays, Date.now(), kind);
+    await this._pushToStorage(identifierRecordPath(participantId, kind), 'identifierRecord', record);
     return record;
   }
 
-  async getIdentifierRecord(participantId: string, studyId?: string): Promise<IdentifierRecord | null> {
+  async getIdentifierRecord(
+    participantId: string,
+    studyId?: string,
+    kind: IdentifierKind = 'gift',
+  ): Promise<IdentifierRecord | null> {
     const stored = await this._getFromStorage(
-      `identifiers/${participantId}`,
+      identifierRecordPath(participantId, kind),
       'identifierRecord',
       studyId,
     );
-    return isIdentifierRecord(stored) ? stored : null;
+    // Gift-card records saved before kinds existed have no kind.
+    return isIdentifierRecord(stored) ? { ...stored, kind } : null;
   }
 
   async getAllIdentifierRecords(studyId: string): Promise<IdentifierRecord[]> {
     const participantIds = await this.getAllParticipantIds(studyId);
     const records = await Promise.all(
-      participantIds.map((participantId) => this.getIdentifierRecord(participantId, studyId)),
+      participantIds.flatMap((participantId) => (
+        IDENTIFIER_KINDS.map((kind) => this.getIdentifierRecord(participantId, studyId, kind))
+      )),
     );
     return records.filter((record): record is IdentifierRecord => record !== null);
   }
 
-  async deleteIdentifierRecord(participantId: string): Promise<void> {
-    await this._deleteFromStorage(`identifiers/${participantId}`, 'identifierRecord');
+  async deleteIdentifierRecord(participantId: string, kind: IdentifierKind = 'gift'): Promise<void> {
+    await this._deleteFromStorage(identifierRecordPath(participantId, kind), 'identifierRecord');
   }
 
   async deleteDueIdentifierRecords(studyId: string, now = Date.now()): Promise<number> {
     await this.initializeStudyDb(studyId);
     const records = await this.getAllIdentifierRecords(studyId);
     const due = records.filter((record) => record.deleteAfter <= now);
-    await Promise.all(due.map((record) => this.deleteIdentifierRecord(record.participantId)));
+    await Promise.all(due.map((record) => this.deleteIdentifierRecord(record.participantId, record.kind)));
     return due.length;
   }
 

@@ -6,6 +6,7 @@ import { IdentifierCollectionConfig } from '../../../parser/types';
 import { StorageEngine } from '../../../storage/engines/types';
 import {
   IdentifierRecord,
+  identifierKindLabel,
   identifierRecordsToCsv,
   isIdentifierRecordDue,
 } from '../../../storage/identifierRecords';
@@ -102,6 +103,7 @@ export function IdentifierRecordsView({
         <Table.Thead>
           <Table.Tr>
             <Table.Th>Participant</Table.Th>
+            <Table.Th>Type</Table.Th>
             {collection.fields.map((field) => (
               <Table.Th key={field.key}>{field.label}</Table.Th>
             ))}
@@ -112,14 +114,15 @@ export function IdentifierRecordsView({
         <Table.Tbody>
           {records.length === 0 && (
             <Table.Tr>
-              <Table.Td colSpan={collection.fields.length + 3}>No identifier records yet.</Table.Td>
+              <Table.Td colSpan={collection.fields.length + 4}>No identifier records yet.</Table.Td>
             </Table.Tr>
           )}
           {records.map((record) => {
             const due = isIdentifierRecordDue(record, Date.now());
             return (
-              <Table.Tr key={record.participantId}>
+              <Table.Tr key={`${record.participantId}-${record.kind}`}>
                 <Table.Td>{record.participantId}</Table.Td>
+                <Table.Td>{identifierKindLabel(record.kind)}</Table.Td>
                 {collection.fields.map((field) => (
                   <Table.Td key={field.key}>{record.fields[field.key] || ''}</Table.Td>
                 ))}
