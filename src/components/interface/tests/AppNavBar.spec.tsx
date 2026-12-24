@@ -4,14 +4,16 @@ import {
   beforeEach, describe, expect, test, vi,
 } from 'vitest';
 import { AppNavBar } from '../AppNavBar';
+import type { Answer } from '../../../parser/types';
 
 // ── mutable state ─────────────────────────────────────────────────────────────
 
 let mockCurrentComponent = 'trial1';
 let mockStudyConfig = {
-  components: {} as Record<string, { response: unknown[]; instruction?: string; instructionLocation?: string }>,
+  components: {} as Record<string, { response: unknown[]; correctAnswer?: Answer[]; instruction?: string; instructionLocation?: string; parameters?: Record<string, unknown> }>,
   uiConfig: { instructionLocation: 'sidebar' as string },
 };
+let mockStoredAnswer: { correctAnswer?: Answer[]; parameters?: Record<string, unknown> } | null = null;
 
 // ── mocks ─────────────────────────────────────────────────────────────────────
 
@@ -21,10 +23,16 @@ vi.mock('../../../store/hooks/useStudyConfig', () => ({
 
 vi.mock('../../../routes/utils', () => ({
   useCurrentComponent: () => mockCurrentComponent,
+  useCurrentStep: () => 0,
 }));
 
 vi.mock('../../../store/hooks/useStoredAnswer', () => ({
-  useStoredAnswer: () => null,
+  useStoredAnswer: () => mockStoredAnswer,
+}));
+
+vi.mock('../../../store/store', () => ({
+  useStoreSelector: (selector: (state: { answers: Record<string, unknown> }) => unknown) => selector({ answers: {} }),
+  useFlatSequence: () => [],
 }));
 
 vi.mock('../../../utils/handleComponentInheritance', () => ({
@@ -38,7 +46,12 @@ vi.mock('../../ReactMarkdownWrapper', () => ({
 }));
 
 vi.mock('../../response/ResponseBlock', () => ({
-  ResponseBlock: () => <div data-testid="response-block" />,
+  ResponseBlock: ({ config }: { config?: { correctAnswer?: Answer[]; parameters?: Record<string, unknown>; response?: Array<{ prompt?: string }> } }) => (
+    <div data-testid="response-block">
+      <span>{config?.correctAnswer?.[0]?.answer}</span>
+      {config?.response?.[0]?.prompt?.replace('{{value}}', String(config.parameters?.value ?? ''))}
+    </div>
+  ),
 }));
 
 vi.mock('@mantine/core', () => ({
@@ -59,6 +72,7 @@ describe('AppNavBar', () => {
       components: {},
       uiConfig: { instructionLocation: 'sidebar' },
     };
+    mockStoredAnswer = null;
   });
 
   test('renders null when current component has no config', () => {
@@ -132,6 +146,65 @@ describe('AppNavBar', () => {
     expect(html).not.toContain('max-height:');
   });
 
+  test('uses the dynamic component\'s runtime parameters over the static config parameters when templating the instruction', () => {
+    mockStudyConfig = {
+      components: {
+        trial1: {
+          response: [],
+          instruction: 'Value: {{value}}',
+          parameters: { value: 'static' },
+        },
+      },
+      uiConfig: { instructionLocation: 'sidebar' },
+    };
+    mockStoredAnswer = { parameters: { value: 'dynamic' } };
+
+    const html = renderToStaticMarkup(
+      <AppNavBar width={300} top={60} bottom={0} sidebarOpen />,
+    );
+
+    expect(html).toContain('Value: dynamic');
+    expect(html).not.toContain('Value: static');
+  });
+
+  test('passes dynamic runtime parameters to sidebar responses', () => {
+    mockStudyConfig = {
+      components: {
+        trial1: {
+          response: [{ id: 'q1', type: 'shortText', prompt: 'Response: {{value}}' }],
+          parameters: { value: 'static' },
+        },
+      },
+      uiConfig: { instructionLocation: 'sidebar' },
+    };
+    mockStoredAnswer = { parameters: { value: 'dynamic' } };
+
+    const html = renderToStaticMarkup(
+      <AppNavBar width={300} top={60} bottom={0} sidebarOpen />,
+    );
+
+    expect(html).toContain('Response: dynamic');
+    expect(html).not.toContain('Response: static');
+  });
+
+  test.each([
+    [[{ id: 'q1', answer: 20 }], '<span>20</span>'],
+    [[], '<span></span>'],
+  ])('passes the generated grading rule to sidebar responses (%j)', (correctAnswer, expected) => {
+    mockStudyConfig.components = {
+      trial1: {
+        response: [{ id: 'q1', type: 'numerical', location: 'sidebar' }],
+        correctAnswer: [{ id: 'q1', answer: '{{missing}}' }],
+      },
+    };
+    mockStoredAnswer = { correctAnswer };
+
+    const html = renderToStaticMarkup(<AppNavBar width={300} top={70} bottom={0} sidebarOpen />);
+
+    expect(html).toContain(expected);
+    expect(html).not.toContain('{{missing}}');
+  });
+
   test('keeps participant sidebar and content under one page scrollbar', () => {
     mockStudyConfig = {
       components: { trial1: { response: [], instruction: 'Do the task' } },
@@ -147,3 +220,5 @@ describe('AppNavBar', () => {
     expect(html).not.toContain('max-height:');
   });
 });
+
+vi.mock('../../../store/hooks/useGlobalStore', () => ({ useGlobalStore: () => ({}), useGlobalStoreUpdaterRegistration: () => () => () => undefined }));

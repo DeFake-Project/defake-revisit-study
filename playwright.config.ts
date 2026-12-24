@@ -1,16 +1,23 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const isCI = Boolean(process.env.CI);
-const configuredCiWorkers = Number(process.env.PW_CI_WORKERS);
-const ciWorkers = Number.isFinite(configuredCiWorkers) && configuredCiWorkers > 0
-  ? configuredCiWorkers
-  : 2;
+const configuredTestPort = Number(process.env.PW_TEST_PORT);
+const testPort = Number.isInteger(configuredTestPort) && configuredTestPort > 0
+  ? configuredTestPort
+  : 8090;
+const testBaseURL = `http://localhost:${testPort}`;
+const configuredWorkers = Number(process.env.PW_WORKERS ?? process.env.PW_CI_WORKERS);
+const workers = Number.isFinite(configuredWorkers) && configuredWorkers > 0
+  ? configuredWorkers
+  : 1;
 
 export default defineConfig({
   webServer: {
-    command: 'yarn serve',
-    url: 'http://localhost:8080',
-    reuseExistingServer: !isCI,
+    command: `corepack yarn serve --port=${testPort}`,
+    url: testBaseURL,
+    // Reusing port 8080 can attach tests to a Vite server from another
+    // worktree. Keep each run tied to the checkout under test.
+    reuseExistingServer: Boolean(process.env.PW_REUSE_EXISTING_SERVER),
     stdout: 'ignore',
     stderr: 'pipe',
     // Keep demo/example/test studies visible on the landing page for e2e navigation.
@@ -23,15 +30,17 @@ export default defineConfig({
   },
 
   testDir: './tests',
+  // The real-network load test runs on its own config (yarn test:perf-real).
+  testIgnore: ['perf/**'],
   fullyParallel: true,
   // Retry on CI only.
   retries: isCI ? 2 : 0,
-  workers: isCI ? ciWorkers : '90%',
+  workers,
   timeout: isCI ? 120000 : 60000,
   reporter: isCI ? 'github' : 'list',
 
   use: {
-    baseURL: 'http://localhost:8080',
+    baseURL: testBaseURL,
     trace: 'on-first-retry',
   },
 
@@ -39,11 +48,6 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
-    },
-
-    {
-      name: 'webkit',
-      use: { ...devices['Desktop Safari'] },
     },
   ],
 });

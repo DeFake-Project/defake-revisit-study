@@ -86,9 +86,13 @@ export function DataManagementItem({ studyId, refresh }: { studyId: string, refr
       return;
     }
     setSnapshotListLoading(true);
-    const currSnapshots = await storageEngine.getSnapshots(studyId);
-    setSnapshots(currSnapshots);
-    setSnapshotListLoading(false);
+    try {
+      setSnapshots(await storageEngine.getSnapshots(studyId));
+    } catch (error) {
+      console.error('Failed to refresh snapshots', error);
+    } finally {
+      setSnapshotListLoading(false);
+    }
   }, [storageEngine, studyId]);
 
   useEffect(() => {
@@ -203,13 +207,20 @@ export function DataManagementItem({ studyId, refresh }: { studyId: string, refr
     }
 
     if (response.status === 'SUCCESS') {
+      response.notifications?.forEach((notification: RevisitNotification) => showNotification(notification));
       await refreshSnapshots();
       setLoading(false);
-      await refresh();
-      response.notifications?.forEach((notification: RevisitNotification) => showNotification(notification));
+      await refresh().catch((error: unknown) => console.error('Failed to refresh participants after snapshot action', error));
     } else {
-      setLoading(false);
       showNotification({ title: response.error.title, message: response.error.message, color: 'red' });
+      // An archive or restore may publish a backup or change live data before failing.
+      if (action.type === 'restore' || (action.type === 'create' && action.archive)) {
+        await Promise.all([
+          refreshSnapshots(),
+          refresh().catch((error: unknown) => console.error('Failed to refresh participants after snapshot action', error)),
+        ]);
+      }
+      setLoading(false);
     }
   };
 
@@ -255,7 +266,8 @@ export function DataManagementItem({ studyId, refresh }: { studyId: string, refr
     countKey: keyof SnapshotParticipantCounts,
   ) => {
     if (participantCounts) {
-      return participantCounts[countKey];
+      // Snapshots taken before auto-timeouts existed have no timed-out counts.
+      return participantCounts[countKey] ?? 0;
     }
 
     if (snapshotCountStatus[snapshotKey] === 'failed') {
@@ -342,7 +354,7 @@ export function DataManagementItem({ studyId, refresh }: { studyId: string, refr
       <Space h="sm" />
 
       <Flex direction="column">
-        <Box style={{ borderBottom: '1px solid #dedede' }} mb="xs" pb="sm">
+        <Box style={{ borderBottom: '1px solid var(--mantine-color-default-border)' }} mb="xs" pb="sm">
           <Title order={5}>Snapshots</Title>
         </Box>
 
@@ -359,6 +371,8 @@ export function DataManagementItem({ studyId, refresh }: { studyId: string, refr
                     <Table.Th>Completed</Table.Th>
                     <Table.Th>In Progress</Table.Th>
                     <Table.Th>Rejected</Table.Th>
+                    <Table.Th>Timed Out</Table.Th>
+                    <Table.Th>Completed Late</Table.Th>
                     <Table.Th>Actions</Table.Th>
                   </Table.Tr>
                 </Table.Thead>
@@ -371,6 +385,8 @@ export function DataManagementItem({ studyId, refresh }: { studyId: string, refr
                         <Table.Td>{renderParticipantCount(key, snapshotItem.participantCounts, 'completed')}</Table.Td>
                         <Table.Td>{renderParticipantCount(key, snapshotItem.participantCounts, 'inProgress')}</Table.Td>
                         <Table.Td>{renderParticipantCount(key, snapshotItem.participantCounts, 'rejected')}</Table.Td>
+                        <Table.Td>{renderParticipantCount(key, snapshotItem.participantCounts, 'timedOut')}</Table.Td>
+                        <Table.Td>{renderParticipantCount(key, snapshotItem.participantCounts, 'completedLate')}</Table.Td>
                         <Table.Td>
                           <Flex>
                             <Tooltip label="Rename">

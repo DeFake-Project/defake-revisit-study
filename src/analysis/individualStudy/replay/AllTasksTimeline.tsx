@@ -10,9 +10,12 @@ import { ParticipantData } from '../../../storage/types';
 import { SingleTaskLabelLines } from './SingleTaskLabelLines';
 import { SingleTask } from './SingleTask';
 import { StoredAnswer, StudyConfig } from '../../../parser/types';
-import { getComponentAnswerStatus } from '../../../utils/correctAnswer';
+import { getComponentAnswerStatus } from '../../../utils/componentCorrectness';
+import { getCorrectAnswerDisplayValue } from '../../../utils/correctAnswer';
 import { parseConditionParam } from '../../../utils/handleConditionLogic';
 import { studyComponentToIndividualComponent } from '../../../utils/handleComponentInheritance';
+import { getBrowsedAwayIntervals } from '../../../utils/browsedAway';
+import { getWindowFocusIntervals } from '../../../utils/windowFocus';
 import {
   compareReplayAnswerEntries,
   orderedReplayAnswerEntries,
@@ -211,12 +214,11 @@ export function AllTasksTimeline({
       const resolvedComponent = component && studyConfig
         ? studyComponentToIndividualComponent(component, studyConfig)
         : undefined;
-      const correctAnswers = answer.correctAnswer.length > 0
-        ? answer.correctAnswer
-        : resolvedComponent?.correctAnswer;
+      const correctAnswers = answer.correctAnswer ?? resolvedComponent?.correctAnswer;
       const answerStatus = getComponentAnswerStatus(answer, correctAnswers, resolvedComponent?.response);
       const hasAudio = resolvedComponent?.recordAudio ?? studyConfig?.uiConfig?.recordAudio ?? false;
       const hasScreenRecording = resolvedComponent?.recordScreen ?? studyConfig?.uiConfig?.recordScreen ?? false;
+      const hasWebcamRecording = resolvedComponent?.recordWebcam ?? studyConfig?.uiConfig?.recordWebcam ?? false;
 
       return {
         identifier,
@@ -233,7 +235,7 @@ export function AllTasksTimeline({
               <Stack gap={0}>
                 {Object.entries(answer.answer).map((a) => {
                   const [id, componentAnswer] = a;
-                  const correctAnswer = correctAnswers?.find((c) => c.id === id)?.answer;
+                  const correctAnswer = getCorrectAnswerDisplayValue(correctAnswers?.find((c) => c.id === id));
                   const participantAnswer = (componentAnswer === undefined || componentAnswer === null || componentAnswer === '')
                     ? 'N/A'
                     : typeof componentAnswer === 'object'
@@ -246,7 +248,7 @@ export function AllTasksTimeline({
             )}
           >
             <g>
-              <SingleTask incomplete={answer.startTime === 0} answerStatus={answerStatus} hasAudio={hasAudio} hasScreenRecording={hasScreenRecording} key={identifier} labelHeight={currentHeight * LABEL_GAP} height={maxHeight} identifier={identifier} xScale={scale} scaleStart={scaleStart} scaleEnd={scaleEnd} trialOrder={answer.trialOrder} participantId={participantData.participantId} studyId={studyId} condition={conditionParam} isHovered={hoveredTaskIdentifier === identifier} isDimmed={hoveredTaskIdentifier !== null && hoveredTaskIdentifier !== identifier} onHover={() => setHoveredTaskIdentifier(identifier)} onHoverEnd={() => setHoveredTaskIdentifier(null)} />
+              <SingleTask incomplete={answer.startTime === 0} answerStatus={answerStatus} hasAudio={hasAudio} hasScreenRecording={hasScreenRecording} hasWebcamRecording={hasWebcamRecording} key={identifier} labelHeight={currentHeight * LABEL_GAP} height={maxHeight} identifier={identifier} xScale={scale} scaleStart={scaleStart} scaleEnd={scaleEnd} trialOrder={answer.trialOrder} participantId={participantData.participantId} studyId={studyId} condition={conditionParam} isHovered={hoveredTaskIdentifier === identifier} isDimmed={hoveredTaskIdentifier !== null && hoveredTaskIdentifier !== identifier} onHover={() => setHoveredTaskIdentifier(identifier)} onHoverEnd={() => setHoveredTaskIdentifier(null)} />
             </g>
           </Tooltip>),
       };
@@ -257,38 +259,28 @@ export function AllTasksTimeline({
 
   // Find entries of someone browsing away. Show them
   const browsedAway = useMemo(() => {
-    if (timelineMode === 'uniform') {
-      return [];
-    }
+    if (timelineMode === 'uniform') return [];
+    return Object.entries(participantData.answers || {}).flatMap(([identifier, answer]) => (
+      getBrowsedAwayIntervals(answer).map(({ start, end }, index) => (
+        <Tooltip withinPortal key={`${identifier}-away-${index}`} label="Browsed away">
+          <rect x={xScale(start)} width={Math.max(0, xScale(end) - xScale(start))} y={maxHeight - 5} height={10} />
+        </Tooltip>
+      ))
+    ));
+  }, [xScale, maxHeight, participantData.answers, timelineMode]);
 
-    const sortedEntries = Object.entries(participantData.answers || {}).sort((a, b) => a[1].startTime - b[1].startTime);
-
-    return sortedEntries.map((entry) => {
-      const [, answer] = entry;
-
-      const browsedAwayList: [number, number][] = [];
-      let currentBrowsedAway: [number, number] = [-1, -1];
-      let currentState: 'visible' | 'hidden' = 'visible';
-      if (answer.windowEvents) {
-        for (let i = 0; i < answer.windowEvents.length; i += 1) {
-          if (answer.windowEvents[i][1] === 'visibility') {
-            if (answer.windowEvents[i][2] === 'hidden' && currentState === 'visible') {
-              currentBrowsedAway = [answer.windowEvents[i][0], -1];
-              currentState = 'hidden';
-            } else if (answer.windowEvents[i][2] === 'visible' && currentState === 'hidden') {
-              currentBrowsedAway[1] = answer.windowEvents[i][0];
-              browsedAwayList.push(currentBrowsedAway);
-              currentBrowsedAway = [-1, -1];
-              currentState = 'visible';
-            }
-          }
-        }
-      }
-
-      return (
-        browsedAwayList.map((browse, i) => <Tooltip withinPortal key={i} label="Browsed away"><rect x={xScale(browse[0])} width={Math.max(0, xScale(browse[1]) - xScale(browse[0]))} y={maxHeight - 5} height={10} /></Tooltip>)
-      );
-    });
+  const outOfFocus = useMemo(() => {
+    if (timelineMode === 'uniform') return [];
+    return Object.entries(participantData.answers || {}).flatMap(([identifier, answer]) => (
+      getWindowFocusIntervals(answer.windowEvents).map(({ start, end, estimated }, index) => {
+        const label = estimated ? 'Study out of focus (estimated)' : 'Study out of focus';
+        return (
+          <Tooltip withinPortal key={`${identifier}-focus-${index}`} label={label}>
+            <rect aria-label={label} x={xScale(start)} width={Math.max(0, xScale(end) - xScale(start))} y={maxHeight - 12} height={5} fill="var(--mantine-color-blue-filled)" />
+          </Tooltip>
+        );
+      })
+    ));
   }, [xScale, maxHeight, participantData.answers, timelineMode]);
 
   const hoveredTask = tasks.find((task) => task.identifier === hoveredTaskIdentifier);
@@ -321,10 +313,10 @@ export function AllTasksTimeline({
           return (
             <Tooltip withinPortal key={`${gap.startTime}-${gap.endTime}`} label={label}>
               <g data-testid="timeline-gap-break" aria-label={label}>
-                <rect x={gap.startX} width={gap.endX - gap.startX} y={maxHeight - 25} height={25} fill="var(--mantine-color-orange-1)" />
-                <line x1={gap.startX} x2={gap.startX} y1={maxHeight - 25} y2={maxHeight} stroke="var(--mantine-color-orange-7)" strokeDasharray="3 2" />
-                <line x1={gap.endX} x2={gap.endX} y1={maxHeight - 25} y2={maxHeight} stroke="var(--mantine-color-orange-7)" strokeDasharray="3 2" />
-                <text x={midpoint} y={maxHeight - 12.5} textAnchor="middle" dominantBaseline="middle" fontSize={12} fontWeight={700} fill="var(--mantine-color-orange-9)">&#47;&#47;</text>
+                <rect x={gap.startX} width={gap.endX - gap.startX} y={maxHeight - 25} height={25} fill="var(--mantine-color-orange-light)" />
+                <line x1={gap.startX} x2={gap.startX} y1={maxHeight - 25} y2={maxHeight} stroke="var(--mantine-color-orange-outline)" strokeDasharray="3 2" />
+                <line x1={gap.endX} x2={gap.endX} y1={maxHeight - 25} y2={maxHeight} stroke="var(--mantine-color-orange-outline)" strokeDasharray="3 2" />
+                <text x={midpoint} y={maxHeight - 12.5} textAnchor="middle" dominantBaseline="middle" fontSize={12} fontWeight={700} fill="var(--mantine-color-orange-light-color)">&#47;&#47;</text>
               </g>
             </Tooltip>
           );
@@ -332,6 +324,7 @@ export function AllTasksTimeline({
         {tasks.map((t) => t.line)}
         {tasks.filter((t) => t.identifier !== hoveredTaskIdentifier).map((t) => t.label)}
         {browsedAway}
+        {outOfFocus}
         {hoveredTask?.label}
       </svg>
     </Box>

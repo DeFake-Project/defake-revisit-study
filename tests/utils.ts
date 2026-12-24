@@ -1,5 +1,5 @@
 /* eslint-disable no-await-in-loop */
-import { expect, Page } from '@playwright/test';
+import { expect, Locator, Page } from '@playwright/test';
 
 const UPLOADING_MESSAGE = 'Please wait while your answers are uploaded.';
 const DEFAULT_COMPLETED_MESSAGE = 'Thank you for completing the study. You may close this window now.';
@@ -83,19 +83,12 @@ export async function resetClientStudyState(page: Page) {
   });
 }
 
-/**
- * Landing page tabs keep inactive panels mounted but hidden.
- * With custom studies present, "Your Studies" is the default tab, so callers
- * must activate the target tab before interacting with its panel.
- */
-export async function selectLandingTab(page: Page, sectionLabel: string) {
-  const tab = page.getByRole('tab', { name: sectionLabel, exact: true });
-  await expect(tab).toBeVisible({ timeout: 15000 });
-  await tab.click();
-
-  const section = page.getByLabel(sectionLabel);
-  await expect(section).toBeVisible();
-  return section;
+/** Turns on the landing page's opt-in Tutorials and Tests sections (hidden by default) before the page loads. */
+export async function showOptionalLandingSections(page: Page) {
+  await page.addInitScript(() => {
+    window.localStorage.setItem('revisit-landing-show-tutorials', 'true');
+    window.localStorage.setItem('revisit-landing-show-tests', 'true');
+  });
 }
 
 export async function openStudyFromLanding(
@@ -103,13 +96,16 @@ export async function openStudyFromLanding(
   sectionLabel: string,
   cardTitle: StudyTitleMatcher | StudyTitleMatcher[],
 ) {
+  await showOptionalLandingSections(page);
   await page.goto('/');
 
   const matchers = Array.isArray(cardTitle) ? cardTitle : [cardTitle];
-  const section = await selectLandingTab(page, sectionLabel);
+  // Each landing-page tab is a labeled section; all of them are on the page at once.
+  const section = page.getByRole('region', { name: sectionLabel, exact: true });
+  await expect(section).toBeVisible();
 
   for (const matcher of matchers) {
-    const studyCard = section.locator('div').filter({ hasText: matcher }).first();
+    const studyCard = section.locator('.mantine-Card-root').filter({ hasText: matcher }).first();
     if (await studyCard.isVisible().catch(() => false)) {
       await studyCard.getByText('Go to Study').click();
       return;
@@ -117,6 +113,16 @@ export async function openStudyFromLanding(
   }
 
   throw new Error(`Could not find study card in "${sectionLabel}" for matchers: ${matchers.map(String).join(', ')}`);
+}
+
+/**
+ * Waits for a newly opened study's live first step. The startup preview shows the same
+ * content at the bare study path, and React replaces its `<main>` once startup finishes,
+ * so DOM changes or URL reads made before then are lost or stale. The live trial renders
+ * only after startup finishes, and only on the step route.
+ */
+export async function waitForLiveFirstStep(page: Page) {
+  await expect(page.getByRole('main').locator('[data-trial-identifier]')).toBeAttached();
 }
 
 export async function nextClick(page: Page, timeout = 10000) {
@@ -162,18 +168,99 @@ export async function nextClick(page: Page, timeout = 10000) {
   throw new Error('Timed out clicking Next button');
 }
 
+export async function advanceStudyStep(page: Page, advance = () => nextClick(page), destination?: Locator) {
+  const currentTrial = () => page.getByRole('main').evaluate((main) => main.querySelector('[data-trial-identifier]')?.getAttribute('data-trial-identifier') ?? null);
+  const previousPath = new URL(page.url()).pathname;
+  const previousTrial = destination ? undefined : await currentTrial();
+  await advance();
+  await page.waitForURL((url) => url.pathname !== previousPath, { waitUntil: 'commit', timeout: 30000 });
+  await expect(page.getByTestId('study-interface')).toHaveAttribute('aria-busy', 'false', { timeout: 30000 });
+  if (!destination) {
+    await expect.poll(async () => {
+      const renderedTrial = await currentTrial();
+      return renderedTrial !== null && renderedTrial !== previousTrial;
+    }, { timeout: 30000 }).toBe(true);
+  }
+  await expect(destination ?? page.getByRole('main')).toBeVisible({ timeout: 30000 });
+}
+
+export async function moveRankingItem(
+  page: Page,
+  item: string,
+  from: 'available' | 'selected',
+  to: 'available' | 'selected',
+) {
+  const papers = page.locator('div.mantine-Paper-root[data-with-border="true"]');
+  const zone = (which: 'available' | 'selected'): Locator => (which === 'available'
+    ? papers.filter({ has: page.getByText('Available Items', { exact: true }) }).first()
+    : papers.filter({ has: page.getByText('HIGH', { exact: true }) })
+      .filter({ has: page.getByText('LOW', { exact: true }) }).first());
+
+  const sourceZone = zone(from);
+  const targetZone = zone(to);
+  const itemIn = (z: Locator) => z.getByText(item, { exact: true });
+
+  await expect(page.locator('.ranking-drag-overlay')).toHaveCount(0);
+  await expect(async () => {
+    const source = itemIn(sourceZone).first()
+      .locator('xpath=ancestor::div[contains(@class,"mantine-Paper-root")][1]');
+    // For "available" the drop target is the "Available Items" text itself.
+    const target = to === 'available'
+      ? targetZone.getByText('Available Items', { exact: true })
+      : targetZone;
+
+    await source.scrollIntoViewIfNeeded();
+    await expect(source).toBeVisible({ timeout: 2000 });
+    await expect(target).toBeVisible({ timeout: 2000 });
+
+    const sourceBox = await source.boundingBox();
+    const targetBox = await target.boundingBox();
+    if (!sourceBox || !targetBox) throw new Error(`Could not measure ${item} or the ${to} target`);
+
+    const sourceX = sourceBox.x + sourceBox.width / 2;
+    const sourceY = sourceBox.y + sourceBox.height / 2;
+    const targetX = targetBox.x + targetBox.width / 2;
+    const targetY = to === 'available'
+      ? targetBox.y + targetBox.height / 2
+      : targetBox.y + Math.max(32, Math.min(targetBox.height - 8, targetBox.height * 0.65));
+
+    await page.mouse.move(sourceX, sourceY);
+    await page.mouse.down();
+    await page.mouse.move(sourceX + 8, sourceY + 8);
+    await page.mouse.move(targetX, targetY, { steps: 12 });
+    await page.mouse.up();
+
+    await expect(itemIn(targetZone)).toBeVisible({ timeout: 2000 });
+    await expect(itemIn(sourceZone)).toHaveCount(0, { timeout: 2000 });
+  }).toPass({ timeout: 15000 });
+
+  await expect(page.locator('.ranking-drag-overlay')).toHaveCount(0);
+}
+
 export async function waitForStudyEndMessage(page: Page, timeout = 30000) {
   const uploading = page.getByText(UPLOADING_MESSAGE, { exact: true });
   const defaultCompleted = page.getByText(DEFAULT_COMPLETED_MESSAGE, { exact: true });
   const prolificCompleted = page.getByText(PROLIFIC_COMPLETED_MESSAGE);
+  const bodyContains = async (message: string | RegExp) => {
+    const body = await page.locator('body').innerText().catch(() => '');
+    return typeof message === 'string' ? body.includes(message) : message.test(body);
+  };
+  const isDefaultCompleted = async () => (
+    await defaultCompleted.isVisible().catch(() => false)
+    || await bodyContains(DEFAULT_COMPLETED_MESSAGE)
+  );
+  const isProlificCompleted = async () => (
+    await prolificCompleted.isVisible().catch(() => false)
+    || await bodyContains(PROLIFIC_COMPLETED_MESSAGE)
+  );
 
   await expect.poll(async () => (
-    (await defaultCompleted.isVisible())
-    || (await prolificCompleted.isVisible())
+    (await isDefaultCompleted())
+    || (await isProlificCompleted())
     || (await uploading.isVisible())
   ), { timeout }).toBe(true);
 
-  if (!(await defaultCompleted.isVisible()) && !(await prolificCompleted.isVisible())) {
+  if (!(await isDefaultCompleted()) && !(await isProlificCompleted())) {
     await expect(defaultCompleted.or(prolificCompleted)).toBeVisible({ timeout });
   }
 }
@@ -244,6 +331,7 @@ export async function seekReplay(
   startTime: number,
   endTime: number,
   targetTime: number,
+  waitForAppliedState?: () => Promise<boolean>,
 ) {
   const timer = page.getByTestId('replay-timer');
   await expect(timer).toBeVisible();
@@ -253,7 +341,39 @@ export async function seekReplay(
   }
 
   const duration = endTime - startTime;
-  const fraction = duration === 0 ? 0 : (targetTime - startTime) / duration;
+  const targetOffset = duration === 0
+    ? 0
+    : Math.min(duration, Math.max(0, targetTime - startTime));
+  const fraction = duration === 0 ? 0 : targetOffset / duration;
   const x = 20 + Math.min(1, Math.max(0, fraction)) * (timerBounds.width - 40);
   await timer.click({ position: { x, y: timerBounds.height / 2 } });
+
+  try {
+    await expect.poll(async () => {
+      const replayTime = Number(await timer.getAttribute('data-replay-time'));
+      return Number.isFinite(replayTime) && Math.abs(replayTime - (targetOffset / 1000)) <= 0.25;
+    }, { timeout: 15000 }).toBe(true);
+  } catch (error) {
+    const replayTime = await timer.getAttribute('data-replay-time');
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error([
+      `Replay timer did not settle near ${targetOffset / 1000}s after seeking.`,
+      `Actual replay time: ${replayTime ?? '<none>'}s`,
+      reason,
+    ].join('\n'));
+  }
+
+  if (waitForAppliedState) {
+    await expect.poll(waitForAppliedState, { timeout: 15000 }).toBe(true);
+  }
+}
+
+export async function disableDevelopmentMode(page: Page, id: string) {
+  await page.goto(`/analysis/stats/${id}/manage`);
+  const developmentMode = page.getByRole('switch', { name: 'Development Mode', exact: true });
+  await expect(developmentMode).toBeChecked();
+  await page.locator('label').filter({ has: developmentMode }).click();
+  await expect(developmentMode).not.toBeChecked();
+  await page.reload();
+  await expect(developmentMode).not.toBeChecked();
 }

@@ -1,5 +1,5 @@
 import {
-  Card, Container, Text, LoadingOverlay, Box, Title, Flex, Modal, TextInput, Button, Tooltip, ActionIcon, Select, MultiSelect, Badge, Stack,
+  Alert, Card, Container, Text, LoadingOverlay, Box, Title, Flex, Modal, TextInput, Button, Tooltip, ActionIcon, Select, MultiSelect, Badge, Stack,
 } from '@mantine/core';
 import { useForm, isEmail } from '@mantine/form';
 import { useEffect, useMemo, useState } from 'react';
@@ -52,12 +52,16 @@ function UserRoleBadge({ role }: { role: AppRole }) {
 }
 
 export function GlobalSettings({ studyIds }: { studyIds: string[] }) {
-  const { user, triggerAuth, logout } = useAuth();
+  const {
+    user, triggerAuth, logout, supabaseAuthStatus,
+  } = useAuth();
   const { storageEngine } = useStorageEngine();
 
   const [isAuthEnabled, setAuthEnabled] = useState<boolean>(false);
   const [storedUsers, setStoredUsers] = useState<StoredUser[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [settingsRetry, setSettingsRetry] = useState(0);
   const [modalAddOpened, setModalAddOpened] = useState<boolean>(false);
   const [modalEditOpened, setModalEditOpened] = useState<boolean>(false);
   const [modalRemoveOpened, setModalRemoveOpened] = useState<boolean>(false);
@@ -89,91 +93,109 @@ export function GlobalSettings({ studyIds }: { studyIds: string[] }) {
     },
   });
 
-  const refreshUsers = async () => {
-    if (storageEngine && isCloudStorageEngine(storageEngine)) {
-      const users = await storageEngine.getAppUsers();
-      setStoredUsers(users);
-    }
-  };
-
   useEffect(() => {
     const determineAuthenticationEnabled = async () => {
+      if (storageEngine?.getEngine() === 'supabase' && supabaseAuthStatus === 'unconfigured') return;
       setLoading(true);
-      if (storageEngine && isCloudStorageEngine(storageEngine)) {
-        const authInfo = await storageEngine?.getUserManagementData('authentication');
-        setAuthEnabled(authInfo?.isEnabled || false);
-        await refreshUsers();
-      } else {
-        setAuthEnabled(false);
+      setSettingsError(null);
+      try {
+        if (storageEngine && isCloudStorageEngine(storageEngine)) {
+          const authInfo = await storageEngine.getUserManagementData('authentication');
+          setAuthEnabled(authInfo?.isEnabled === true);
+          setStoredUsers(await storageEngine.getAppUsers());
+        } else {
+          setAuthEnabled(false);
+        }
+      } catch (error) {
+        console.error('Failed to load authentication settings:', error);
+        setSettingsError('Unable to load authentication settings');
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     };
     determineAuthenticationEnabled();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storageEngine]);
+  }, [storageEngine, supabaseAuthStatus, settingsRetry]);
 
   const handleEnableAuth = async () => {
     setLoading(true);
-    if (storageEngine && isCloudStorageEngine(storageEngine)) {
-      // Check if we're in supabase and have a session already
-      if (storageEngine.getEngine() === 'supabase') {
-        const { data } = await (storageEngine as unknown as SupabaseStorageEngine).getSession();
-        if (data.session && data.session.user && data.session.user.email) {
+    try {
+      if (storageEngine && isCloudStorageEngine(storageEngine)) {
+        // Check if we're in supabase and have a session already
+        if (storageEngine.getEngine() === 'supabase') {
+          const verifiedUser = await (storageEngine as SupabaseStorageEngine).getVerifiedUser();
+          if (verifiedUser?.email) {
+            setEnableAuthUser({
+              email: verifiedUser.email,
+              uid: verifiedUser.uid,
+            });
+            setModalEnableAuthOpened(true);
+            return;
+          }
+        }
+
+        const newUser = await signIn(storageEngine, setLoading);
+        if (storageEngine.getEngine() === 'supabase' && !newUser) return;
+        if (newUser && newUser.email) {
           setEnableAuthUser({
-            email: data.session.user.email,
-            uid: data.session.user.id,
-            role: 'admin',
+            email: newUser.email,
+            uid: newUser.uid,
           });
           setModalEnableAuthOpened(true);
-          setLoading(false);
-          return;
+        } else {
+          setModalEnableAuthErrorOpened(true);
         }
       }
-
-      const newUser = await signIn(storageEngine, setLoading);
-      if (newUser && newUser.email) {
-        setEnableAuthUser({
-          email: newUser.email,
-          uid: newUser.uid,
-          role: 'admin',
-        });
-        setModalEnableAuthOpened(true);
-      } else {
-        setModalEnableAuthErrorOpened(true);
-      }
+    } catch (error) {
+      console.error('Failed to start authentication setup:', error);
+      setModalEnableAuthErrorOpened(true);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   const confirmEnableAuth = async (rootUser: StoredUser | null) => {
     setLoading(true);
-    if (storageEngine && isCloudStorageEngine(storageEngine)) {
-      if (rootUser) {
-        await storageEngine.changeAuth(true);
-        await storageEngine.addAdminUser({ ...rootUser, role: 'admin' });
-        await refreshUsers();
+    try {
+      if (storageEngine && isCloudStorageEngine(storageEngine) && rootUser) {
+        if (storageEngine.getEngine() === 'supabase') {
+          await (storageEngine as SupabaseStorageEngine).enableAuthentication(rootUser);
+        } else {
+          await storageEngine.addAdminUser({ ...rootUser, role: 'admin' });
+          await storageEngine.changeAuth(true);
+        }
+        setStoredUsers(await storageEngine.getAppUsers());
         setAuthEnabled(true);
         triggerAuth();
       }
+      setModalEnableAuthOpened(false);
+    } catch (error) {
+      console.error('Failed to enable authentication:', error);
+      setModalEnableAuthErrorOpened(true);
+    } finally {
+      setLoading(false);
     }
-    setModalEnableAuthOpened(false);
-    setLoading(false);
   };
 
   const handleAddUser = async () => {
     setLoading(true);
-    if (storageEngine && isCloudStorageEngine(storageEngine)) {
-      await storageEngine.addAppUser({
-        email: addForm.values.email,
-        uid: null,
-        role: addForm.values.role,
-        studyIds: addForm.values.role === 'admin' ? [] : addForm.values.studyIds,
-      });
-      await refreshUsers();
+    try {
+      if (storageEngine && isCloudStorageEngine(storageEngine)) {
+        await storageEngine.addAppUser({
+          email: addForm.values.email,
+          uid: null,
+          role: addForm.values.role,
+          studyIds: addForm.values.role === 'admin' ? [] : addForm.values.studyIds,
+        });
+        setStoredUsers(await storageEngine.getAppUsers());
+      }
+      addForm.reset();
+    } catch (error) {
+      console.error('Failed to add user:', error);
+      setSettingsError('Unable to add user');
+    } finally {
+      setLoading(false);
+      setModalAddOpened(false);
     }
-    setLoading(false);
-    setModalAddOpened(false);
-    addForm.reset();
   };
 
   const openEditUser = (storedUser: StoredUser) => {
@@ -196,7 +218,7 @@ export function GlobalSettings({ studyIds }: { studyIds: string[] }) {
         role: editForm.values.role,
         studyIds: editForm.values.role === 'admin' ? [] : editForm.values.studyIds,
       });
-      await refreshUsers();
+      setStoredUsers(await storageEngine.getAppUsers());
       setModalEditOpened(false);
       setUserToEdit(null);
     } catch (error) {
@@ -216,23 +238,22 @@ export function GlobalSettings({ studyIds }: { studyIds: string[] }) {
 
   const confirmRemoveUser = async () => {
     setLoading(true);
-    if (storageEngine && isCloudStorageEngine(storageEngine)) {
-      try {
+    try {
+      if (storageEngine && isCloudStorageEngine(storageEngine)) {
         await storageEngine.removeAppUser(userToRemove);
-        await refreshUsers();
-      } catch (error) {
-        showNotification({
-          title: 'Could not remove user',
-          message: error instanceof Error ? error.message : 'Failed to remove user.',
-          color: 'red',
-        });
+        setStoredUsers(await storageEngine.getAppUsers());
       }
+    } catch (error) {
+      console.error('Failed to remove user:', error);
+      setSettingsError('Unable to remove user');
+    } finally {
+      setModalRemoveOpened(false);
+      setLoading(false);
     }
-    setModalRemoveOpened(false);
-    setLoading(false);
   };
 
   const storageEngineIsCloud = useMemo(() => storageEngine && isCloudStorageEngine(storageEngine), [storageEngine]);
+
   const studyOptions = useMemo(() => studyIds.map((studyId) => ({ value: studyId, label: studyId })), [studyIds]);
 
   const renderRoleFields = (
@@ -267,17 +288,25 @@ export function GlobalSettings({ studyIds }: { studyIds: string[] }) {
     </Stack>
   );
 
+  if (settingsError) {
+    return (
+      <Alert title={settingsError} color="red">
+        <Button onClick={() => setSettingsRetry((value) => value + 1)}>Retry</Button>
+      </Alert>
+    );
+  }
+
   return (
     <>
       <Container>
-        <Card withBorder style={{ backgroundColor: '#FAFAFA' }}>
+        <Card withBorder>
           <Title mb={20} order={3}>Authentication</Title>
           {isAuthEnabled
             ? <Flex><Text>Authentication is enabled.</Text></Flex>
             : (
               <Flex justify="space-between">
                 <Box>
-                  <Text>Authentication is currently disabled.</Text>
+                  <Text>{supabaseAuthStatus === 'unconfigured' ? 'Authentication has not been configured.' : 'Authentication is currently disabled.'}</Text>
                 </Box>
                 <Tooltip label="You can only enable auth when using a cloud storage engine (Firebase/Supabase)" disabled={storageEngineIsCloud}>
                   <Button
@@ -294,7 +323,7 @@ export function GlobalSettings({ studyIds }: { studyIds: string[] }) {
           {isAuthEnabled
             ? (
               <Flex mt={40} direction="column">
-                <Flex style={{ borderBottom: '1px solid #dedede' }} direction="row" justify="space-between" mb={15} pb={15}>
+                <Flex style={{ borderBottom: '1px solid var(--mantine-color-default-border)' }} direction="row" justify="space-between" mb={15} pb={15}>
                   <Title order={6}>Users</Title>
                   <IconUserPlus style={{ cursor: 'pointer' }} onClick={() => setModalAddOpened(true)} />
                 </Flex>
@@ -323,8 +352,8 @@ export function GlobalSettings({ studyIds }: { studyIds: string[] }) {
                               <IconPencil />
                             </ActionIcon>
                             <Tooltip label="The last admin cannot be removed" disabled={!lastAdmin}>
-                              <ActionIcon variant="subtle" disabled={lastAdmin} onClick={() => handleRemoveUser(email)}>
-                                <IconTrashX color={lastAdmin ? 'gray' : 'red'} />
+                              <ActionIcon variant="subtle" color="red" disabled={lastAdmin} onClick={() => handleRemoveUser(email)}>
+                                <IconTrashX />
                               </ActionIcon>
                             </Tooltip>
                           </Flex>

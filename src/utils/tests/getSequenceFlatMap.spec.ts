@@ -75,6 +75,14 @@ describe('findFuncBlock', () => {
   test('returns undefined when no block with that id exists', () => {
     expect(findFuncBlock('nonexistent', cb(['a']))).toBeUndefined();
   });
+
+  test('finds a dynamic block in the participant sequence', () => {
+    const runtimeBlock = seq([], {
+      id: 'myFunc', order: 'dynamic', parameters: { arm: 'control' },
+    });
+
+    expect(findFuncBlock('myFunc', runtimeBlock)).toBe(runtimeBlock);
+  });
 });
 
 describe('findBlockForStep', () => {
@@ -101,7 +109,7 @@ describe('findBlockForStep', () => {
     const idsAt = (step: number) => findBlockForStep(root, step)?.map((block) => block.currentBlock.id);
 
     expect(getSequenceFlatMap(root)).toEqual(['a', 'dynamic', 'gate', 'followUp']);
-    expect(idsAt(1)).toEqual(['root']);
+    expect(idsAt(1)).toEqual(['dynamic', 'root']);
     expect(idsAt(2)).toEqual(['gate-block', 'root']);
     expect(findBlockForStep(root, 2)?.[0].firstIndex).toBe(2);
     expect(idsAt(3)).toEqual(['root']);
@@ -134,6 +142,13 @@ describe('findIndexOfBlock', () => {
     expect(getSequenceFlatMap(root)).toEqual(['reasons', 'item24', 'listing2-original-first']);
     expect(findIndexOfBlock(root, 'listing2')).toBe(2);
   });
+
+  test('returns the first matching block at or after the start index', () => {
+    const repeated = (orderPath: string) => seq(['x'], { id: 'repeated', orderPath });
+    const root = seq([repeated('r-0'), 'a', repeated('r-2')]);
+    expect(findIndexOfBlock(root, 'repeated', 1)).toBe(2);
+    expect(findIndexOfBlock(root, 'repeated', 3)).toBe(-1);
+  });
 });
 
 describe('addPathToComponentBlock', () => {
@@ -153,4 +168,29 @@ describe('addPathToComponentBlock', () => {
     const result = addPathToComponentBlock(dyn, 'dyn-path');
     expect(result).toHaveProperty('orderPath', 'dyn-path');
   });
+
+  test('lists every generated trial of a sampled factor block so unselected trials can show as excluded', () => {
+    const plan = {
+      type: 'factor-runtime-plan',
+      id: 'sampled',
+      order: 'random',
+      components: [],
+      factor: 'pick',
+      factors: {},
+      conditionComponents: { a: ['trial-a', 'shared'], b: ['trial-b', 'shared'], c: ['trial-c'] },
+    } as unknown as ComponentBlock;
+    expect(addPathToComponentBlock(plan, 'root-1')).toMatchObject({
+      id: 'sampled', orderPath: 'root-1', components: ['trial-a', 'shared', 'trial-b', 'trial-c'],
+    });
+  });
+});
+
+test('dynamic blocks occupy one outer slot for skip scopes and targets', () => {
+  const dynamic = seq([], { order: 'dynamic', id: 'dynamic', orderPath: 'root-1' });
+  const decision = seq(['decision'], { id: 'decision-block', orderPath: 'root-2' });
+  const target = seq(['target'], { id: 'target-block', orderPath: 'root-3' });
+  const root = seq(['intro', dynamic, decision, target]);
+  expect(getSequenceFlatMap(root)).toEqual(['intro', 'dynamic', 'decision', 'target']);
+  expect(findBlockForStep(root, 2)?.[0].currentBlock.id).toBe('decision-block');
+  expect(findIndexOfBlock(root, 'target-block')).toBe(3);
 });

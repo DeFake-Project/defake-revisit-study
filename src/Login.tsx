@@ -32,7 +32,8 @@ export async function signIn(storageEngine: StorageEngine | undefined, setLoadin
 export function Login() {
   const { user } = useAuth();
   const [loading, setLoading] = useState<boolean>(false);
-  const { storageEngine } = useStorageEngine();
+  const { storageEngine, configuredStorageEngine } = useStorageEngine();
+  const loginEngine = configuredStorageEngine ?? storageEngine;
 
   useEffect(() => {
     if (!user.determiningStatus && !user.role && user.adminVerification && user.user?.email) {
@@ -41,7 +42,9 @@ export function Login() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user.adminVerification, user.role, user.user?.email]);
 
-  const engine = useMemo(() => storageEngine?.getEngine(), [storageEngine]);
+  const engine = useMemo(() => loginEngine?.getEngine(), [loginEngine]);
+
+  if (!storageEngine) return <LoadingOverlay visible />;
 
   if (!user.determiningStatus && user.role) {
     return <Navigate to="/" />;
@@ -59,7 +62,7 @@ export function Login() {
               {engine === 'supabase' ? ' Supabase' : ' Google'}
               .
             </Text>
-            <Button onClick={() => signIn(storageEngine, setLoading)} leftSection={engine === 'supabase' ? <IconBrandSupabase /> : <IconBrandGoogleFilled />} variant="filled">
+            <Button onClick={() => signIn(loginEngine, setLoading)} leftSection={engine === 'supabase' ? <IconBrandSupabase /> : <IconBrandGoogleFilled />} variant="filled">
               Sign In With
               {' '}
               {engine === 'supabase' ? 'Supabase' : ' Google '}

@@ -8,7 +8,7 @@ import { StudyConfig } from '../../../../parser/types';
 import { ParticipantData } from '../../../../storage/types';
 import type { StoredAnswer } from '../../../../store/types';
 import { createMockStudyConfig } from '../../../tests/testUtils';
-import { makeStoredAnswer, makeParticipant as _makeParticipant } from '../../../../tests/utils';
+import { makeStudyConfig, makeStoredAnswer, makeParticipant as _makeParticipant } from '../../../../tests/utils';
 import { AllTasksTimeline } from '../AllTasksTimeline';
 import { SingleTask } from '../SingleTask';
 import { SingleTaskLabelLines } from '../SingleTaskLabelLines';
@@ -37,6 +37,7 @@ vi.mock('@tabler/icons-react', () => ({
     'aria-label'?: string;
     color?: string;
   }) => <span aria-label={ariaLabel} data-color={color}>icon-check</span>,
+  IconCamera: ({ color }: { color: string }) => <span data-color={color}>icon-camera</span>,
   IconMicrophone: () => <span>icon-microphone</span>,
   IconProgress: () => <span>icon-progress</span>,
   IconX: () => <span>icon-x</span>,
@@ -126,6 +127,7 @@ describe('SingleTask', () => {
     answerStatus: null,
     hasAudio: false,
     hasScreenRecording: false,
+    hasWebcamRecording: false,
   };
 
   test('renders task name', () => {
@@ -154,7 +156,7 @@ describe('SingleTask', () => {
       <svg><SingleTask {...baseProps} answerStatus="unknown" /></svg>,
     );
     expect(html).toContain('icon-check');
-    expect(html).toContain('var(--mantine-color-gray-6)');
+    expect(html).toContain('var(--mantine-color-dimmed)');
     expect(html).toContain('Response recorded; correctness not configured.');
     expect(html).toContain('fill="lightgray"');
   });
@@ -164,6 +166,13 @@ describe('SingleTask', () => {
       <svg><SingleTask {...baseProps} hasAudio /></svg>,
     );
     expect(html).toContain('icon-microphone');
+  });
+
+  test('shows camera icon when hasWebcamRecording', () => {
+    const html = renderToStaticMarkup(
+      <svg><SingleTask {...baseProps} hasWebcamRecording /></svg>,
+    );
+    expect(html).toContain('data-color="var(--mantine-color-orange-text)">icon-camera');
   });
 
   test('shows progress icon when incomplete', () => {
@@ -210,6 +219,19 @@ describe('AllTasksTimeline', () => {
     expect(html).toContain('trial1_0');
   });
 
+  test('shows the webcam icon for a webcam-recorded task', () => {
+    const html = renderToStaticMarkup(
+      <AllTasksTimeline
+        participantData={makeParticipant()}
+        width={600}
+        studyId="test-study"
+        studyConfig={makeStudyConfig({ components: { trial1: { recordWebcam: true } } })}
+        maxLength={undefined}
+      />,
+    );
+    expect(html).toContain('icon-camera');
+  });
+
   test('shows an unknown indicator and tooltip value for an answer without configured correctness', () => {
     const participant = makeParticipant({
       answers: {
@@ -229,7 +251,64 @@ describe('AllTasksTimeline', () => {
     expect(html).toContain('q1');
     expect(html).toContain('yes');
     expect(html).toContain('icon-check');
-    expect(html).toContain('var(--mantine-color-gray-6)');
+    expect(html).toContain('var(--mantine-color-dimmed)');
+    expect(html).toContain('Response recorded; correctness not configured.');
+  });
+
+  test.each([
+    [{ id: 'q1', acceptableAnswers: ['yes', 'maybe'] }, '[&quot;yes&quot;,&quot;maybe&quot;]'],
+    [{ id: 'q1', acceptableLow: 0, acceptableHigh: 5 }, '{&quot;acceptableLow&quot;:0,&quot;acceptableHigh&quot;:5}'],
+  ])('shows list-only and range-only answer rules in replay tooltips: %j', (rule, expected) => {
+    const participant = makeParticipant({
+      answers: { trial1_0: makeAnswer({ answer: { q1: 'yes' }, correctAnswer: [rule] }) },
+    });
+    const html = renderToStaticMarkup(
+      <AllTasksTimeline participantData={participant} width={600} studyId="test-study" studyConfig={emptyConfig} maxLength={undefined} />,
+    );
+
+    expect(html).toContain(expected);
+  });
+
+  test.each([true, false])('preserves an empty dynamic grading override in replay (saved=%s)', (hasSavedRules) => {
+    const answer = makeAnswer({ answer: { q1: 'B' }, correctAnswer: [] });
+    if (!hasSavedRules) delete (answer as Partial<StoredAnswer>).correctAnswer;
+    const config = makeStudyConfig({
+      components: {
+        trial1: {
+          type: 'questionnaire',
+          response: [{
+            id: 'q1', type: 'radio', prompt: '', options: ['A', 'B'],
+          }],
+          correctAnswer: [{ id: 'q1', answer: 'A' }],
+        },
+      },
+    });
+    const html = renderToStaticMarkup(
+      <AllTasksTimeline participantData={makeParticipant({ answers: { trial1_0: answer } })} width={600} studyId="test-study" studyConfig={config} maxLength={undefined} />,
+    );
+
+    expect(html.includes('Response recorded; correctness not configured.')).toBe(hasSavedRules);
+    expect(html.includes('icon-x')).toBe(!hasSavedRules);
+  });
+
+  test('handles legacy answers without correctAnswer', () => {
+    const legacyAnswer = makeAnswer({ answer: { q1: 'yes' } });
+    delete (legacyAnswer as Partial<StoredAnswer>).correctAnswer;
+    const participant = makeParticipant({
+      answers: { trial1_0: legacyAnswer },
+    });
+
+    const html = renderToStaticMarkup(
+      <AllTasksTimeline
+        participantData={participant}
+        width={600}
+        studyId="test-study"
+        studyConfig={emptyConfig}
+        maxLength={undefined}
+      />,
+    );
+
+    expect(html).toContain('trial1_0');
     expect(html).toContain('Response recorded; correctness not configured.');
   });
 
@@ -314,6 +393,28 @@ describe('AllTasksTimeline', () => {
     expect(html).not.toContain('Browsed away');
   });
 
+  test('labels a tab-captured visit as out of focus when the study stays visible', () => {
+    const participant = makeParticipant({
+      answers: {
+        trial1_0: makeAnswer({
+          windowEvents: [
+            [t0, 'windowfocus', 'focused'],
+            [t0, 'tabcapture', 'browser'],
+            [t0 + 1000, 'windowfocus', 'blurred'],
+            [t0 + 2000, 'windowfocus', 'focused'],
+            [t0 + 4000, 'windowfocus', 'blurred', 'estimated'],
+            [t0 + 6000, 'windowfocus', 'focused'],
+            [t0 + 10_000, 'windowfocus', 'visit-end'],
+          ],
+        }),
+      },
+    });
+    const html = renderToStaticMarkup(<AllTasksTimeline participantData={participant} width={600} studyId="test-study" studyConfig={emptyConfig} maxLength={undefined} />);
+    expect(html).toContain('aria-label="Study out of focus"');
+    expect(html).toContain('aria-label="Study out of focus (estimated)"');
+    expect(html).not.toContain('Browsed away');
+  });
+
   test('marks a large time gap but omits the marker in uniform mode', () => {
     const gapDuration = ((3 * 24 + 5) * 60 * 60 + 2 * 60 + 4) * 1_000;
     const participant = makeParticipant({
@@ -337,7 +438,7 @@ describe('AllTasksTimeline', () => {
 
     expect(timeHtml).toContain('data-testid="timeline-gap-break"');
     expect(timeHtml).toContain('3d 5h 2m 4s gap — no component timing recorded');
-    expect(timeHtml).toContain('height="25" fill="var(--mantine-color-orange-1)"');
+    expect(timeHtml).toContain('height="25" fill="var(--mantine-color-orange-light)"');
     expect(timeHtml).toContain('stroke-dasharray="3 2"');
     expect(timeHtml).toContain('font-weight="700"');
     expect(uniformHtml).not.toContain('timeline-gap-break');

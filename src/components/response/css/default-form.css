@@ -1,0 +1,63 @@
+:where(.responseBlock-aboveStimulus, .responseBlock-belowStimulus, .stimulus, .stimulus-instruction, .responseBlock-actions) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 880px;
+  margin-inline: auto;
+}
+
+/* Next to the sidebar, keep the 880px column centered but never more than 120px from the sidebar side. */
+:where(.main[data-sidebar-open="true"] .study-content) {
+  padding-right: max(0px, 100% - 880px - 240px);
+}
+
+/* Questions share the stimulus edge; the accent rule, not an indent, sets them apart from text. */
+:where(.responseBlock-aboveStimulus, .responseBlock-belowStimulus) :where(.response:not(.response--textOnly, .response--divider)) {
+  border-left: 3px solid var(--mantine-primary-color-filled);
+  padding-left: 16px;
+}
+
+:where(.responseBlock-aboveStimulus, .responseBlock-belowStimulus) > div {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.mantine-Slider-markWrapper {
+  width: var(--slider-size);
+}
+
+.mantine-Slider-markLabel {
+  width: max-content;
+}
+
+/* numerical, date (date/month/year), shortText (phoneNumber/usPhoneNumber) */
+:where(.response[data-answer-width="xs"]) {
+  --response-field-max-width: 150px;
+}
+
+/* time */
+:where(.response[data-answer-width="small"]) {
+  --response-field-max-width: 180px;
+}
+
+/* shortText (except phone numbers), dropdown (single/multiple selection) */
+:where(.response[data-answer-width="medium"]) {
+  --response-field-max-width: 280px;
+}
+
+/*
+ * Full width: longText, radio, checkbox, buttons, likert, slider,
+ * matrix-radio, matrix-checkbox, ranking-sublist, ranking-categorical,
+ * ranking-pairwise, reactive, textOnly, divider, custom.
+ * Cap the response container so controls without an Input wrapper are included.
+ */
+:where(.response[data-answer-width="full"]) {
+  --response-field-max-width: 1600px;
+  width: 100%;
+  max-width: var(--response-field-max-width);
+}
+
+/* Keep questions wide while constraining compact answer fields. */
+:where(.response:is([data-answer-width="xs"], [data-answer-width="small"], [data-answer-width="medium"]) .mantine-Input-wrapper) {
+  width: 100%;
+  max-width: var(--response-field-max-width);
+}

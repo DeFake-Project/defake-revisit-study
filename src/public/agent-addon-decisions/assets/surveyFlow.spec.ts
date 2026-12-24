@@ -2,7 +2,7 @@ import { readFileSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { describe, expect, it } from 'vitest';
 import { parseStudyConfig } from '../../../parser/parser';
-import { Response, StudyConfig } from '../../../parser/types';
+import { Response, SkipConditions, StudyConfig } from '../../../parser/types';
 import { Sequence } from '../../../store/types';
 import { getSequenceFlatMap } from '../../../utils/getSequenceFlatMap';
 import { getConditionTargetIndex } from '../../../utils/skipConditions';
@@ -18,11 +18,23 @@ function walk(node: Sequence | StudyConfig['sequence'] | string, ids: string[] =
     return ids;
   }
   if (node.id) ids.push(node.id);
-  (node.components ?? []).forEach((child) => {
+  [node.components ?? []].flat().forEach((child) => {
     if (typeof child === 'string') ids.push(child);
     else walk(child, ids);
   });
   return ids;
+}
+
+/** Blocks that sample one of two pages carry a skip for each page, and only the shown page can trigger its own. */
+function isShown(skip: SkipConditions[number], flat: string[]): boolean {
+  return 'name' in skip && flat.includes(skip.name);
+}
+
+/** The step whose answer decides this skip. */
+function answeredAt(skip: SkipConditions[number], flat: string[]): number {
+  const at = 'name' in skip ? flat.indexOf(skip.name) : -1;
+  if (at === -1) throw new Error(`No step answers the skip to ${skip.to}`);
+  return at;
 }
 
 function expectBefore(ids: string[], earlier: string, later: string) {
@@ -73,7 +85,7 @@ describe('agent add-on survey gates', () => {
     expectBefore(ids, 'listing2', 'item27');
     expectBefore(ids, 'item27', 'gate-item28');
     expectBefore(ids, 'item30', 'check-ai');
-    const top = configJson.sequence.components ?? [];
+    const top = [configJson.sequence.components ?? []].flat();
     expect(top.filter((component) => typeof component !== 'string' && component.id === 'PROLIFIC')).toHaveLength(2);
     expect(top.filter((component) => typeof component !== 'string' && component.id === 'RIT')).toHaveLength(2);
     expect(top.filter((component) => typeof component !== 'string' && component.id === 'NORTHEASTERN')).toHaveLength(2);
@@ -146,9 +158,9 @@ describe('agent add-on survey gates', () => {
       const flat = getSequenceFlatMap(filtered);
       const landsOn = (blockId: string, value: string) => {
         const [block] = blocksNamed(filtered, blockId);
-        const matches = (block.skip ?? []).filter((skip) => 'value' in skip && skip.value === value);
+        const matches = (block.skip ?? []).filter((skip) => 'value' in skip && skip.value === value && isShown(skip, flat));
         expect(matches.length, `${blockId} = ${value}`).toBeGreaterThan(0);
-        return [...new Set(matches.map((skip) => flat[getConditionTargetIndex(skip, filtered, flat) ?? -1]))];
+        return [...new Set(matches.map((skip) => flat[getConditionTargetIndex(skip, filtered, flat, answeredAt(skip, flat)) ?? -1]))];
       };
 
       // P1 to P3: item 22 = No misses item 24 but not the listing check, on either card.
@@ -261,12 +273,12 @@ describe('agent add-on survey gates', () => {
     ];
     cases.forEach(({ blockId, followUp, to }) => {
       const [block] = blocksNamed(filtered, blockId);
-      const noSkip = (block.skip ?? []).find((condition) => condition.to === to);
+      const noSkip = (block.skip ?? []).find((condition) => condition.to === to && isShown(condition, flat));
       expect(noSkip, blockId).toBeDefined();
       if (!noSkip) {
         return;
       }
-      const target = getConditionTargetIndex(noSkip, filtered, flat);
+      const target = getConditionTargetIndex(noSkip, filtered, flat, answeredAt(noSkip, flat));
       const followUpAt = flat.indexOf(followUp);
       expect(followUpAt, followUp).toBeGreaterThanOrEqual(0);
       expect(target, `${blockId} -> ${to}`).toBeGreaterThan(followUpAt);
