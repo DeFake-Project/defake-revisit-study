@@ -67,7 +67,6 @@
       "maskKeys": true,
       "logPaste": true,
       "collectIp": false,
-      "collectLoadTiming": false,
       "saveEditHistory": false,
       "excludeComponents": [
         "p-screener-consent",
